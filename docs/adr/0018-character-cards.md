@@ -16,9 +16,12 @@ In the MUD, a cast entry describes a mind with one `persona` line and a
 decided two things on 2026-12-04:
 
 - A card can be used in several worlds, but a mind lives in one world.
-- A human writes every card, lore entry and arc. AI may draft one, and a
-  human accepts the draft before it enters a pack. No mind writes its own
-  card at run time.
+- A human or an AI may write a card, and an AI-written card may enter a
+  pack with no human review. The pack check is the gate for both. (The
+  owner first chose human-only authorship, then changed it the same day.)
+- A mind may revise its own card at run time, through the Steward: its
+  guard, then its council, with the owner's veto, as for goals and refine
+  overlays (ADR 0015). That is a later milestone (see the roadmap).
 
 ## Decision
 
@@ -31,8 +34,9 @@ decided two things on 2026-12-04:
   the persona, then the card, in a fixed section order, with each
   relationship under its display name. Every runtime (littleguy, harvest,
   plugin-agent) gets that text where it got the persona before. The text
-  is fixed for the life of the pack, so it anchors the mind. Refine
-  overlays still touch only guardrails (ADR 0016).
+  does not change while the world runs, so it anchors the mind. Refine
+  overlays still touch only guardrails (ADR 0016). A Steward-approved
+  card revision, when it lands, is the only way a card moves at run time.
 - **The card is private.** It reaches a mind's prompt and nothing else: no
   view, event, observer page or log shows it. `views_never_show_a_card`
   checks the look and the sheet.
@@ -44,8 +48,8 @@ decided two things on 2026-12-04:
   description, personality and scenario to `persona` and the character's
   example lines to `voice`, and replaces `{{char}}` and `{{user}}`. It
   prints a draft with comments that list what it left out (greetings,
-  system prompts, tags, a lorebook). It never writes a pack. A human
-  reviews the draft and adds the room, the kind, the goal and the mind.
+  system prompts, tags, a lorebook). It never writes a pack. The draft's
+  author, a human or an AI, adds the room, the kind, the goal and the mind.
 
 ## Seed memories
 
@@ -61,9 +65,11 @@ and relationships.
 
 - Prompts grow by the size of the card. The bounds keep a card under
   about 58 KB in the worst case. The crypt cards are under 1 KB each.
-- A card imported from the internet is text a stranger wrote. It enters a
-  pack only through a human, as all pack text does, so it is trusted pack
-  text from then on. The importer never runs at play time.
+- A card imported from the internet, or written by an AI, is text no
+  human may have read. Once it is in a pack it is trusted pack text, so it
+  reaches the instruction part of a prompt. The bounds and the pack check
+  limit its size and shape, not its content. Owners who run a public world
+  should review cards before they load them.
 - The lorebook (keyword lore that a mind gets only when it knows it) is
   the next step. The importer counts a card's lorebook entries and leaves
   them out until then.

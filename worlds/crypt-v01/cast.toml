@@ -14,7 +14,7 @@
 #
 # `[cast.<id>.card]` is the character card of a mind (ADR 0018): voice
 # lines, wants, fears, secrets, the cast it knows and the memories it
-# starts with. A human writes it; `mud card import` drafts one from a
+# starts with. A human or an AI writes it; `mud card import` drafts one from a
 # community card file. It is private: it reaches the mind's prompt and
 # no view. Each list holds at most 16 lines of at most 600 characters.
 #

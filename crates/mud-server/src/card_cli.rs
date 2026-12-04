@@ -1,6 +1,7 @@
 //! `mud card import`: drafts a cast entry from a community character card
-//! (ADR 0018). It only prints. A human reviews the draft and adds it to a
-//! pack; nothing here writes a pack or reaches a running world.
+//! (ADR 0018). It only prints. Whoever writes the pack, a human or an AI,
+//! adds the draft to it; nothing here writes a pack or reaches a running
+//! world.
 
 use std::path::Path;
 

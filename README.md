@@ -296,7 +296,8 @@ at INFO whatever `MUD_LOG` says.
 A persistent mind gets a card beside its persona (ADR 0018):
 `[cast.<id>.card]` in `cast.toml`, with `voice`, `wants`, `fears`,
 `secrets`, `relationships` and `memories`. The card goes into the mind's
-prompt and never into a view. You write it. To start from a community
+prompt and never into a view. You, or an AI, write it; `mud check`
+validates it either way. To start from a community
 card (V1, V2 or V3, PNG or JSON), draft an entry and review it:
 
 ```sh

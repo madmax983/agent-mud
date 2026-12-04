@@ -3,9 +3,9 @@
 //! The community formats are the V1, V2 and V3 character card specs: a
 //! JSON file, or a PNG that carries the JSON in a `tEXt` chunk (`ccv3`
 //! for V3, `chara` for V1 and V2, both base64). The importer maps what the
-//! world can use and lists what it drops. Its output is a draft: a human
-//! reads it, fills in the room, the kind and the mind, and only then puts
-//! it in a pack. Nothing here runs at play time.
+//! world can use and lists what it drops. Its output is a draft: its author,
+//! a human or an AI, fills in the room, the kind and the mind, and only
+//! then puts it in a pack, where the pack check validates it. Nothing here runs at play time.
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
@@ -38,7 +38,7 @@ pub enum ImportError {
     NotACard(&'static str),
 }
 
-/// A card drafted from a file, for a human to review.
+/// A card drafted from a file, for its author to complete.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CardDraft {
     /// The character's name.
@@ -226,7 +226,7 @@ fn is_filled(v: &Value) -> bool {
 
 impl CardDraft {
     /// The draft as a `cast.toml` entry for cast id `id`, with comments
-    /// that say what a human must add and what the import left out.
+    /// that say what its author must add and what the import left out.
     ///
     /// # Errors
     /// The draft does not serialize (it always does for valid strings).

@@ -3,11 +3,13 @@
 //! A card is the fixed part of a character: how it talks, what it wants
 //! and fears, what it keeps to itself, the people it knows and the
 //! memories it starts with. It sits in a cast entry as `[cast.<id>.card]`.
-//! A human writes it. [`import`] turns a community card file into a draft
-//! that a human reviews before it enters a pack.
+//! A human or an AI writes it, and the pack check is its gate. [`import`]
+//! turns a community card file into a draft entry.
 //!
-//! A card never changes at run time. Each mind gets it in the persona part
-//! of its system prompt, so the card anchors the character against drift.
+//! A card in a pack does not change while the world runs. Each mind gets it
+//! in the persona part of its system prompt, so the card anchors the
+//! character against drift. A mind may later revise its own card only
+//! through the Steward (see the roadmap).
 //! A card can be used in several worlds, but each mind built from it lives
 //! in one world only.
 
