@@ -15,6 +15,7 @@ use mud_rules::{Attributes, DamageDice, DamageType};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
+use crate::card::CardDef;
 use crate::ids::{EntityId, PoolId, ProtoId, RoomId, ShopId, SkillId};
 use crate::rewards::{POOL_CURRENCY_MAX, POOL_ITEMS_MAX, RewardPool, valid_pool_id};
 
@@ -1030,6 +1031,9 @@ pub struct CastDef {
     /// The seeded goal. Private.
     #[serde(default)]
     pub goal: String,
+    /// The character card (ADR 0018). Private, like the persona.
+    #[serde(default)]
+    pub card: CardDef,
     /// The canned answer of the deterministic fallback.
     #[serde(default)]
     pub fallback: String,
@@ -1182,6 +1186,23 @@ impl WorldPack {
             self.death.rule(),
             self.combat.rule()
         )
+    }
+
+    /// The persona part of the system prompt of cast entry `id`: its
+    /// persona, then its card (ADR 0018). Empty for an unknown id.
+    #[must_use]
+    pub fn persona_prompt(&self, id: &EntityId) -> String {
+        let Some(c) = self.cast.get(id) else {
+            return String::new();
+        };
+        let card = c
+            .card
+            .render(|e| self.cast.get(e).map(|other| other.name.clone()));
+        match (c.persona.trim().is_empty(), card.is_empty()) {
+            (_, true) => c.persona.clone(),
+            (true, false) => card,
+            (false, false) => format!("{}\n\n{card}", c.persona),
+        }
     }
 
     /// Loads and checks the pack in `dir`.
@@ -1426,6 +1447,7 @@ impl WorldPack {
                     }
                 }
             }
+            problems.extend(c.card.problems(id, |e| self.cast.contains_key(e)));
             for rule in &c.script {
                 if let Some(r) = &rule.room {
                     room_check(&self.rooms, r, &mut problems, id);
@@ -1682,6 +1704,81 @@ traits = [{ name = "nope", control = 12 }]
         for needle in ["nowhere", "exit north", "ghost", "juggling", "nope"] {
             assert!(text.contains(needle), "{needle} missing from {text}");
         }
+    }
+
+    /// A one-room pack whose cast is `cast`.
+    fn tiny(cast: &str) -> Result<WorldPack, PackError> {
+        let world = "[world]\nname = \"x\"\ntitle = \"x\"\nstart_room = \"a\"\nrespawn_room = \"a\"\n[[rooms]]\nid = \"a\"\ntitle = \"A\"\ndescription = \"a\"\n";
+        WorldPack::from_sources(PackSources {
+            world,
+            skills: "",
+            items: "",
+            economy: "[currency]\nname = \"gold\"\nshort = \"g\"\n",
+            cast,
+        })
+    }
+
+    #[test]
+    fn a_card_relationship_must_name_the_cast() {
+        let err = tiny(
+            "[cast.bob]\nname = \"Bob\"\nkind = \"npc\"\nroom = \"a\"\n[cast.bob.card]\nrelationships = [{ who = \"ann\", note = \"x\" }, { who = \"bob\", note = \"me\" }]\n",
+        )
+        .unwrap_err()
+        .to_string();
+        assert!(err.contains("unknown cast \"ann\""), "{err}");
+        assert!(err.contains("names itself"), "{err}");
+    }
+
+    #[test]
+    fn an_unknown_card_field_fails_the_pack() {
+        let err = tiny("[cast.bob]\nname = \"Bob\"\nkind = \"npc\"\nroom = \"a\"\n[cast.bob.card]\nmood = \"grim\"\n")
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("mood"), "{err}");
+    }
+
+    #[test]
+    fn the_persona_prompt_is_the_persona_then_the_card() {
+        let pack = tiny(concat!(
+            "[cast.ann]\nname = \"Ann\"\nkind = \"npc\"\nroom = \"a\"\npersona = \"Ann bakes.\"\n",
+            "[cast.ann.card]\nrelationships = [{ who = \"bob\", note = \"Owes her.\" }]\n",
+            "[cast.bob]\nname = \"Bob\"\nkind = \"npc\"\nroom = \"a\"\npersona = \"Bob fishes.\"\n",
+            "[cast.cy]\nname = \"Cy\"\nkind = \"npc\"\nroom = \"a\"\n[cast.cy.card]\nwants = [\"Rest.\"]\n",
+        ))
+        .unwrap();
+        assert_eq!(
+            pack.persona_prompt(&EntityId::from("ann")),
+            "Ann bakes.\n\nPeople you know:\n- Bob: Owes her."
+        );
+        assert_eq!(
+            pack.persona_prompt(&EntityId::from("bob")),
+            "Bob fishes.",
+            "no card"
+        );
+        assert_eq!(
+            pack.persona_prompt(&EntityId::from("cy")),
+            "What you want:\n- Rest.",
+            "no persona"
+        );
+        assert_eq!(pack.persona_prompt(&EntityId::from("nobody")), "");
+    }
+
+    #[test]
+    fn the_crypt_minds_carry_full_cards() {
+        let pack = WorldPack::crypt_v01().unwrap();
+        for id in ["marta", "torin", "vich", "guard_01"] {
+            let c = &pack.cast[&EntityId::from(id)];
+            assert!(
+                !c.card.voice.is_empty() && !c.card.memories.is_empty(),
+                "{id}"
+            );
+            let prompt = pack.persona_prompt(&EntityId::from(id));
+            assert!(prompt.starts_with(&c.persona), "{id}");
+            assert!(prompt.contains("What you remember:"), "{id}");
+        }
+        let marta = pack.persona_prompt(&EntityId::from("marta"));
+        assert!(marta.contains("- Torin: Fair"), "{marta}");
+        assert!(marta.contains("- Hale: "), "names, not ids: {marta}");
     }
 
     #[test]

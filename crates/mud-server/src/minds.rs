@@ -50,6 +50,7 @@ fn model<'a>(cfg: &'a MudConfig, alias: &str) -> anyhow::Result<&'a ModelConfig>
 
 fn littleguy_mind(
     cfg: &MudConfig,
+    pack: &WorldPack,
     alias: &str,
     members: &[(&EntityId, &CastDef)],
     body: &str,
@@ -87,7 +88,7 @@ fn littleguy_mind(
             (*id).clone(),
             Persona {
                 name: c.name.clone(),
-                persona: c.persona.clone(),
+                persona: pack.persona_prompt(id),
                 goal: c.goal.clone(),
                 body: body.to_owned(),
                 token,
@@ -133,10 +134,10 @@ fn effective_runtime(
 /// The harvest persona of cast member `c`. Only a Persistent or Turing
 /// entity books its own wakes (ADR 0008): an ambient one gets neither the
 /// wake tools nor the wake habit.
-fn harvest_persona(c: &CastDef, body: &str) -> HarvestPersona {
+fn harvest_persona(pack: &WorldPack, id: &EntityId, c: &CastDef, body: &str) -> HarvestPersona {
     HarvestPersona {
         name: c.name.clone(),
-        persona: c.persona.clone(),
+        persona: pack.persona_prompt(id),
         goal: c.goal.clone(),
         body: body.to_owned(),
         wakes: matches!(c.mind.tier, Tier::Persistent | Tier::Turing),
@@ -202,7 +203,7 @@ pub fn build(
                 );
                 let personas = members
                     .iter()
-                    .map(|(id, c)| ((*id).clone(), harvest_persona(c, &body)))
+                    .map(|(id, c)| ((*id).clone(), harvest_persona(pack, id, c, &body)))
                     .collect();
                 Arc::new(
                     HarvestMind::new(client, Some(cfg.littleguy.data_dir.clone()), personas)
@@ -224,7 +225,7 @@ pub fn build(
                             (*id).clone(),
                             (
                                 c.name.clone(),
-                                c.persona.clone(),
+                                pack.persona_prompt(id),
                                 c.goal.clone(),
                                 body.clone(),
                             ),
@@ -235,7 +236,7 @@ pub fn build(
             }
             Runtime::Littleguy => {
                 let m = Arc::new(littleguy_mind(
-                    cfg, &alias, &members, &body, tokens, cursor,
+                    cfg, pack, &alias, &members, &body, tokens, cursor,
                 )?);
                 littleguy.push(Arc::clone(&m));
                 m
@@ -388,6 +389,9 @@ mod tests {
         let system = v["system"].as_str().unwrap();
         assert!(!system.contains("write_note"), "no note tool: {system}");
         assert!(system.contains(&pack.body_rules()), "{system}");
+        // The card reaches the daemon's prompt whole (ADR 0018).
+        assert!(system.contains(&pack.persona_prompt(&marta)), "{system}");
+        assert!(system.contains("What you remember:"), "{system}");
         assert!(system.contains("every 5 minutes"), "{system}");
         assert!(!system.contains("every minute"), "{system}");
         assert!(!system.contains("roll"), "{system}");
@@ -396,14 +400,19 @@ mod tests {
     #[test]
     fn only_agents_that_book_get_the_wake_tools_on_harvest() {
         let pack = WorldPack::crypt_v01().unwrap();
-        let wakes = |id: &str| harvest_persona(&pack.cast[&EntityId::from(id)], "b").wakes;
+        let hp = |id: &str| {
+            let id = EntityId::from(id);
+            harvest_persona(&pack, &id, &pack.cast[&id], "b")
+        };
+        let wakes = |id: &str| hp(id).wakes;
+        assert!(
+            hp("torin").persona.contains("What you remember:"),
+            "the card"
+        );
         assert!(!wakes("guard_01"), "ambient");
         assert!(wakes("torin"), "persistent");
         assert!(wakes("pc_kestrel"), "turing");
-        assert_eq!(
-            harvest_persona(&pack.cast[&EntityId::from("torin")], "b").body,
-            "b"
-        );
+        assert_eq!(hp("torin").body, "b");
     }
 
     #[test]

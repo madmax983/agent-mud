@@ -46,6 +46,24 @@ enum Command {
         #[command(subcommand)]
         op: AccountCmd,
     },
+    /// Work with character cards (ADR 0018).
+    Card {
+        #[command(subcommand)]
+        op: CardCmd,
+    },
+}
+
+#[derive(Subcommand)]
+enum CardCmd {
+    /// Print a draft cast entry from a V1, V2 or V3 card (PNG or JSON).
+    /// Review it, then add it to a pack's cast.toml yourself.
+    Import {
+        /// The card file.
+        file: PathBuf,
+        /// The cast id; defaults to one made from the card's name.
+        #[arg(long)]
+        id: Option<String>,
+    },
 }
 
 #[derive(Subcommand)]
@@ -103,6 +121,15 @@ async fn main() -> anyhow::Result<()> {
             }
             println!(
                 "\nsmoke: PASS (bounty posted, board read, human recruited, account kept, hidden PC guarded, the alley answered, one bounty, one budget and one answered tell across a restart, a booked wake delivered, the Steward idle without littleguy)"
+            );
+            Ok(())
+        }
+        Command::Card {
+            op: CardCmd::Import { file, id },
+        } => {
+            print!(
+                "{}",
+                mud_server::card_cli::import_card(&file, id.as_deref())?
             );
             Ok(())
         }

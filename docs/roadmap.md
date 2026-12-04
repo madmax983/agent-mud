@@ -96,6 +96,11 @@ lands.
   `lg features` command that lists the config sections and keys the
   build reads. Then the MUD checks before it writes a config, and drops
   the log parse.
+- **Open: seed memories as episodes (ask 19).** A card's `memories`
+  (ADR 0018) are prompt text today. The ask: an owner request that writes
+  an episode into an agent's memory graph, with an idempotency key, so the
+  supervisor seeds them once at a mind's first start and the prompt drops
+  them.
 - **Open:** a ledger row for the proposer (ask 1), `[refine] parts` (2),
   a guardrails ceiling (3), provenance of a web move (4), idempotency keys
   (5), a loop probe (6), goal fields (7), a decide reason (8), tick pause

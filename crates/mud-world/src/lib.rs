@@ -7,6 +7,7 @@
 //! SQLite and broadcasts its events.
 
 pub mod archive;
+pub mod card;
 pub mod durability;
 pub mod engine;
 pub mod event;

@@ -132,6 +132,22 @@ fn look_shows_the_room_and_hides_who_is_an_agent() {
 }
 
 #[test]
+fn views_never_show_a_card() {
+    // A card is private, like a persona (ADR 0018): a player in the
+    // taproom sees Marta, never her secrets, fears or memories.
+    let mut w = world();
+    let ada = w.login("ada", 1).unwrap();
+    ok(&mut w, &ada, "e");
+    let marta = id("marta");
+    let card = w.pack().cast[&marta].card.clone();
+    let seen = format!("{}{}", w.look_view(&ada), w.sheet_view(&marta));
+    let lines = card.secrets.iter().chain(&card.fears).chain(&card.memories);
+    for line in lines.chain(&card.wants) {
+        assert!(!seen.contains(line.as_str()), "a view shows {line}");
+    }
+}
+
+#[test]
 fn information_is_local() {
     let mut w = world();
     let ada = w.login("ada", 1).unwrap();
