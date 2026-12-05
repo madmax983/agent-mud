@@ -73,6 +73,37 @@ pub enum Command {
         /// To whom.
         to: String,
     },
+    /// Lend money: hand it over, and the other owes it (ADR 0021).
+    Lend {
+        /// An amount such as `10s`.
+        amount: String,
+        /// To whom.
+        to: String,
+    },
+    /// Pay back money owed (ADR 0021).
+    Repay {
+        /// An amount such as `10s`.
+        amount: String,
+        /// To whom.
+        to: String,
+    },
+    /// Drop what someone owes you (ADR 0021).
+    Forgive {
+        /// Whom.
+        who: String,
+    },
+    /// Swear an oath to someone here (ADR 0021).
+    Swear {
+        /// To whom.
+        to: String,
+        /// The oath.
+        text: String,
+    },
+    /// Release someone from the oath they swore you (ADR 0021).
+    Release {
+        /// Whom.
+        who: String,
+    },
     /// Buy from a shopkeeper.
     Buy {
         /// What.
@@ -161,6 +192,11 @@ impl Command {
             Self::Take { .. } => "take",
             Self::Drop { .. } => "drop",
             Self::Give { .. } => "give",
+            Self::Lend { .. } => "lend",
+            Self::Repay { .. } => "repay",
+            Self::Forgive { .. } => "forgive",
+            Self::Swear { .. } => "swear",
+            Self::Release { .. } => "release",
             Self::Buy { .. } => "buy",
             Self::Sell { .. } => "sell",
             Self::List { .. } => "list",
@@ -193,7 +229,11 @@ impl Command {
     pub const fn is_speech(&self) -> bool {
         matches!(
             self,
-            Self::Say { .. } | Self::Emote { .. } | Self::Tell { .. } | Self::BoardPost { .. }
+            Self::Say { .. }
+                | Self::Emote { .. }
+                | Self::Tell { .. }
+                | Self::BoardPost { .. }
+                | Self::Swear { .. }
         )
     }
 
@@ -275,6 +315,11 @@ pub const BUILTIN_WORDS: &[&str] = &[
     "pick",
     "drop",
     "give",
+    "lend",
+    "repay",
+    "forgive",
+    "swear",
+    "release",
     "buy",
     "sell",
     "list",
@@ -312,6 +357,7 @@ pub const HELP: &str = "\
 look | exits | examine <target> | move <dir> (or n/s/e/w/ne/nw/se/sw/u/d) | inventory | sheet
 say <msg> ('msg) | emote <action> (:action) | tell <who> <msg> | board read | board post <msg>
 take <item> [from <container>] | drop <item> | give <item|10s> to <who>
+lend <10s> to <who> | repay <10s> to <who> | forgive <who> | swear <who> <oath> | release <who>
 buy <item> [from <who>] | sell <item> [to <who>] | list [<who>] | equip <item> | unequip <item> | use <item> [on <target>]
 attack <target> | defend | flee [<dir>] | attempt <skill> [on <target>] | who | help";
 
@@ -467,6 +513,36 @@ pub fn parse(line: &str) -> Result<Command, ParseError> {
                 to: opt(to).ok_or(ParseError::Usage("give <item|amount> to <who>"))?,
             }
         }
+        "lend" | "repay" => {
+            let usage = if verb == "lend" {
+                "lend <amount> to <who>"
+            } else {
+                "repay <amount> to <who>"
+            };
+            let (amount, to) = split_on(rest, "to");
+            let amount = arg(amount, usage)?;
+            let to = opt(to).ok_or(ParseError::Usage(usage))?;
+            if verb == "lend" {
+                Command::Lend { amount, to }
+            } else {
+                Command::Repay { amount, to }
+            }
+        }
+        "forgive" => Command::Forgive {
+            who: arg(rest, "forgive <who>")?,
+        },
+        "swear" => {
+            let (who, oath) = rest
+                .split_once(char::is_whitespace)
+                .ok_or(ParseError::Usage("swear <who> <oath>"))?;
+            Command::Swear {
+                to: arg(who, "swear <who> <oath>")?,
+                text: text(oath, "swear <who> <oath>")?,
+            }
+        }
+        "release" => Command::Release {
+            who: arg(rest, "release <who>")?,
+        },
         "buy" => {
             let (item, from) = split_on(rest, "from");
             Command::Buy {
@@ -780,6 +856,58 @@ mod tests {
             parse("give sword"),
             Err(ParseError::Usage("give <item|amount> to <who>"))
         );
+    }
+
+    #[test]
+    fn ties_parse() {
+        assert_eq!(
+            p("lend 10s to Kestrel"),
+            Command::Lend {
+                amount: "10s".into(),
+                to: "kestrel".into()
+            }
+        );
+        assert_eq!(
+            p("repay 3 to marta"),
+            Command::Repay {
+                amount: "3".into(),
+                to: "marta".into()
+            }
+        );
+        assert_eq!(
+            p("forgive Kestrel"),
+            Command::Forgive {
+                who: "kestrel".into()
+            }
+        );
+        assert_eq!(
+            p("release marta"),
+            Command::Release {
+                who: "marta".into()
+            }
+        );
+        assert_eq!(
+            p("swear Marta I will Guard you."),
+            Command::Swear {
+                to: "marta".into(),
+                text: "I will Guard you.".into()
+            }
+        );
+        assert!(p("swear marta always").is_speech());
+        assert_eq!(p("lend 1 to x").verb(), "lend");
+        assert_eq!(
+            parse("lend 10s"),
+            Err(ParseError::Usage("lend <amount> to <who>"))
+        );
+        assert_eq!(
+            parse("repay to marta"),
+            Err(ParseError::Usage("repay <amount> to <who>"))
+        );
+        assert_eq!(
+            parse("swear marta"),
+            Err(ParseError::Usage("swear <who> <oath>"))
+        );
+        assert_eq!(parse("forgive"), Err(ParseError::Usage("forgive <who>")));
     }
 
     #[test]

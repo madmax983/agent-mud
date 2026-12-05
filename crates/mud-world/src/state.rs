@@ -284,6 +284,10 @@ pub struct WorldState {
     /// pack names. It only grows. No view shows it.
     #[serde(default)]
     pub lore_learned: BTreeMap<crate::ids::LoreId, BTreeSet<EntityId>>,
+    /// Who met, owes and swore to whom (ADR 0021). No view shows another
+    /// entity's ties.
+    #[serde(default)]
+    pub ties: crate::ties::Ties,
 }
 
 mod pairs {
@@ -423,6 +427,7 @@ impl WorldState {
             shop_fixtures: BTreeMap::new(),
             cast_gear: BTreeMap::new(),
             lore_learned: BTreeMap::new(),
+            ties: crate::ties::Ties::default(),
         };
         for (rid, def) in &pack.rooms {
             s.place_room_items(rid, def, pack);
