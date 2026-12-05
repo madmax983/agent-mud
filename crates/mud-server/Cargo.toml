@@ -36,6 +36,7 @@ tracing.workspace = true
 tracing-subscriber.workspace = true
 
 [dev-dependencies]
+axum = "0.8"
 proptest.workspace = true
 # The same SQLite build as mud-world, to write a file a newer server made.
 rusqlite = { version = "0.42", features = ["bundled"] }

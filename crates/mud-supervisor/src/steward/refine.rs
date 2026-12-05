@@ -110,8 +110,8 @@
 //!   to `{}` while a text of the Steward's is active looks like a human's
 //!   Roll back, so it is taken as one.
 
+use crate::littleguy::owner::LgLink;
 use std::collections::BTreeMap;
-use std::path::Path;
 
 use mud_world::EntityId;
 use mud_world::pack::Tier;
@@ -123,7 +123,7 @@ use super::vet::{self, EntityName, LostVerdict, OverlayVerdict, PointerVerdict};
 use super::{OwnedDaemons, Run, Steward, StewardEvent, StewardNote, StewardPoint};
 use crate::budget::BudgetLevel;
 use crate::littleguy::owner::{
-    self, ExpectedPointer, OverlayEntry, OwnerError, OwnerRequest, OwnerResponse,
+    ExpectedPointer, OverlayEntry, OwnerError, OwnerRequest, OwnerResponse,
 };
 use crate::littleguy::{PersonaText, RefineMode};
 use crate::mind::Usage;
@@ -283,7 +283,7 @@ impl Steward {
         &self,
         d: &dyn OwnedDaemons,
         e: &EntityId,
-        socket: &Path,
+        socket: &LgLink,
         run: &mut Run,
         now: u64,
         level: BudgetLevel,
@@ -474,14 +474,14 @@ impl Steward {
     async fn confirm(
         &self,
         e: &EntityId,
-        socket: &Path,
+        socket: &LgLink,
         run: &mut Run,
         version: u64,
         text: &str,
         now: u64,
     ) -> bool {
         let req = OwnerRequest::OverlayShow { version };
-        match owner::request(socket, &req, self.read_timeout).await {
+        match socket.request(&req, self.read_timeout).await {
             Ok(OwnerResponse::Overlay { overlay, .. }) => {
                 let same = vet::overlay_matches(&overlay, text);
                 if !same {
@@ -521,8 +521,11 @@ impl Steward {
 
     /// lg's overlay listing; `None` when it does not answer (or refine is
     /// off in that daemon).
-    pub(super) async fn read_overlays(&self, socket: &Path) -> Option<Overlays> {
-        match owner::request(socket, &OwnerRequest::Overlays, self.read_timeout).await {
+    pub(super) async fn read_overlays(&self, socket: &LgLink) -> Option<Overlays> {
+        match socket
+            .request(&OwnerRequest::Overlays, self.read_timeout)
+            .await
+        {
             Ok(OwnerResponse::Overlays {
                 active,
                 head,
@@ -712,7 +715,7 @@ impl Steward {
 
     /// Puts the empty baseline (or reuses one put before) and activates it
     /// from whatever lg holds now.
-    async fn start_baseline(&self, e: &EntityId, socket: &Path, run: &mut Run, now: u64) {
+    async fn start_baseline(&self, e: &EntityId, socket: &LgLink, run: &mut Run, now: u64) {
         let ov = &run.row.overlay;
         let from = ov.pointer;
         let reuse = ov
@@ -777,7 +780,13 @@ impl Steward {
     /// step 7): a pending one is dropped, an active one is cleared back to
     /// the baseline; either is vetoed for good. This is the Steward
     /// withdrawing its own text, not a pause. Returns whether it moved.
-    async fn revoke_if_named(&self, e: &EntityId, socket: &Path, run: &mut Run, now: u64) -> bool {
+    async fn revoke_if_named(
+        &self,
+        e: &EntityId,
+        socket: &LgLink,
+        run: &mut Run,
+        now: u64,
+    ) -> bool {
         let hits = |a: &Authored, cast: &[EntityName]| {
             a.source
                 .free_lines()
@@ -829,7 +838,7 @@ impl Steward {
     async fn withdraw_if_not_free(
         &self,
         e: &EntityId,
-        socket: &Path,
+        socket: &LgLink,
         run: &mut Run,
         now: u64,
     ) -> bool {
@@ -893,7 +902,7 @@ impl Steward {
     async fn put(
         &self,
         e: &EntityId,
-        socket: &Path,
+        socket: &LgLink,
         run: &mut Run,
         source: OverlaySource,
         now: u64,
@@ -920,7 +929,7 @@ impl Steward {
     async fn send_put(
         &self,
         e: &EntityId,
-        socket: &Path,
+        socket: &LgLink,
         run: &mut Run,
         text: &str,
         digest: u64,
@@ -929,7 +938,7 @@ impl Steward {
         let req = OwnerRequest::OverlayPut {
             overlay: vet::overlay_json(text),
         };
-        match owner::request(socket, &req, self.owner_timeout).await {
+        match socket.request(&req, self.owner_timeout).await {
             Ok(OwnerResponse::OverlayStored { version }) => {
                 run.row.overlay.record(Authored {
                     version,
@@ -965,7 +974,7 @@ impl Steward {
     async fn activate(
         &self,
         e: &EntityId,
-        socket: &Path,
+        socket: &LgLink,
         run: &mut Run,
         v: u64,
         from: Option<u64>,
@@ -1207,7 +1216,7 @@ impl Steward {
     async fn send_activate(
         &self,
         e: &EntityId,
-        socket: &Path,
+        socket: &LgLink,
         run: &mut Run,
         v: u64,
         read: Seen,
@@ -1236,7 +1245,7 @@ impl Steward {
             version: v,
             expected: Some(expected),
         };
-        match owner::request(socket, &req, self.activate_wait).await {
+        match socket.request(&req, self.activate_wait).await {
             Ok(OwnerResponse::OverlayActive {
                 version,
                 previous,
@@ -1338,7 +1347,7 @@ impl Steward {
     async fn restore(
         &self,
         e: &EntityId,
-        socket: &Path,
+        socket: &LgLink,
         run: &mut Run,
         to: u64,
         judged: Seen,
@@ -1486,7 +1495,7 @@ impl Steward {
     async fn settle_lost(
         &self,
         e: &EntityId,
-        socket: &Path,
+        socket: &LgLink,
         run: &mut Run,
         v: u64,
         from: Option<u64>,
@@ -1598,7 +1607,7 @@ impl Steward {
     async fn reconcile_overlay(
         &self,
         e: &EntityId,
-        socket: &Path,
+        socket: &LgLink,
         run: &mut Run,
         action: IntentAction,
         sent_ms: u64,
@@ -1665,7 +1674,7 @@ impl Steward {
     async fn reconcile_put(
         &self,
         e: &EntityId,
-        socket: &Path,
+        socket: &LgLink,
         run: &mut Run,
         digest: u64,
         source: OverlaySource,
@@ -1695,7 +1704,7 @@ impl Steward {
                 version: entry.version,
             };
             let Ok(OwnerResponse::Overlay { overlay, .. }) =
-                owner::request(socket, &req, self.read_timeout).await
+                socket.request(&req, self.read_timeout).await
             else {
                 continue;
             };
@@ -1750,7 +1759,7 @@ impl Steward {
     async fn chain_text(
         &self,
         e: &EntityId,
-        socket: &Path,
+        socket: &LgLink,
         run: &mut Run,
         text: Authored,
         now: u64,
@@ -1783,7 +1792,7 @@ impl Steward {
     async fn clear(
         &self,
         e: &EntityId,
-        socket: &Path,
+        socket: &LgLink,
         run: &mut Run,
         b: u64,
         from: Option<u64>,
@@ -1801,7 +1810,7 @@ impl Steward {
         &self,
         d: &dyn OwnedDaemons,
         e: &EntityId,
-        socket: &Path,
+        socket: &LgLink,
         run: &mut Run,
         now: u64,
     ) {
@@ -1824,22 +1833,24 @@ impl Steward {
             return;
         }
         self.point(StewardPoint::IntentWritten, e);
-        let answer =
-            match owner::request(socket, &OwnerRequest::RefinePropose, self.refine_timeout).await {
-                Ok(a) => Some(a),
-                Err(OwnerError::Timeout) => {
-                    // The proposer still runs in lg's loop, and wakes would
-                    // queue behind it there: hold the claim until it is done.
-                    if !self.drain(socket).await {
-                        self.publish(e, "overlay", None, "stuck", "refine_propose", None, None);
-                    }
-                    None
+        let answer = match socket
+            .request(&OwnerRequest::RefinePropose, self.refine_timeout)
+            .await
+        {
+            Ok(a) => Some(a),
+            Err(OwnerError::Timeout) => {
+                // The proposer still runs in lg's loop, and wakes would
+                // queue behind it there: hold the claim until it is done.
+                if !self.drain(socket).await {
+                    self.publish(e, "overlay", None, "stuck", "refine_propose", None, None);
                 }
-                Err(err) => {
-                    tracing::warn!(entity = %e, error = %err, "refine_propose failed");
-                    None
-                }
-            };
+                None
+            }
+            Err(err) => {
+                tracing::warn!(entity = %e, error = %err, "refine_propose failed");
+                None
+            }
+        };
         drop(claim);
         run.row.intent = None;
         run.row.overlay.last_refine_ms = Some(now);
@@ -1874,7 +1885,7 @@ impl Steward {
     /// After a propose timed out: probes lg's loop with `reload` (a loop
     /// job, idempotent on an unchanged config) until one answers, for at
     /// most `refine_drain_secs`. Returns whether one answered.
-    async fn drain(&self, socket: &Path) -> bool {
+    async fn drain(&self, socket: &LgLink) -> bool {
         let start = tokio::time::Instant::now();
         let Some(deadline) = start
             .checked_add(self.refine_drain)
@@ -1888,7 +1899,7 @@ impl Steward {
                 return false;
             }
             let wait = left.min(self.drain_every);
-            match owner::request(socket, &OwnerRequest::Reload, wait).await {
+            match socket.request(&OwnerRequest::Reload, wait).await {
                 Ok(_) => return true,
                 Err(OwnerError::Timeout) => {}
                 Err(_) => {
@@ -1906,7 +1917,7 @@ impl Steward {
         &self,
         d: &dyn OwnedDaemons,
         e: &EntityId,
-        socket: &Path,
+        socket: &LgLink,
         run: &mut Run,
         evidence: &str,
         now: u64,
@@ -1981,7 +1992,7 @@ impl Steward {
     async fn put_and_chain(
         &self,
         e: &EntityId,
-        socket: &Path,
+        socket: &LgLink,
         run: &mut Run,
         source: OverlaySource,
         now: u64,
@@ -2030,7 +2041,7 @@ impl Steward {
         &self,
         d: &dyn OwnedDaemons,
         e: &EntityId,
-        socket: &Path,
+        socket: &LgLink,
         run: &mut Run,
         proposal: &str,
         now: u64,

@@ -451,6 +451,61 @@ mod http {
         marta.cancel().await.unwrap();
     }
 
+    /// A client as zerg's gateway calls: its upstream bearer and the
+    /// agent it names (ADR 0023).
+    async fn forwarded(server: &Server, bearer: &str, agent: &str) -> Result<Client, String> {
+        let headers = std::collections::HashMap::from([(
+            axum::http::HeaderName::from_static(mud_mcp::ZERG_AGENT),
+            axum::http::HeaderValue::from_str(agent).unwrap(),
+        )]);
+        let config = StreamableHttpClientTransportConfig::with_uri(server.url.as_str())
+            .auth_header(bearer.to_owned())
+            .custom_headers(headers);
+        ().serve(StreamableHttpClientTransport::from_config(config))
+            .await
+            .map_err(|e| e.to_string())
+    }
+
+    #[tokio::test]
+    async fn a_forwarded_agent_acts_as_its_own_entity_only() {
+        let server = start(game(), direct).await;
+        let marta = server.issue(&EntityId::from("marta"));
+        let ada = server.game.login("ada").unwrap();
+        let ada_token = server.issue(&ada);
+        server.tokens.forward(
+            "upstream-secret".into(),
+            std::collections::HashMap::from([("crypt-marta".to_owned(), marta)]),
+        );
+        let client = forwarded(&server, "upstream-secret", "crypt-marta")
+            .await
+            .unwrap();
+        let look = call(&client, "mud_look", json!({})).await;
+        assert_eq!(look["room_id"], "rusty_flagon_taproom");
+        client.cancel().await.unwrap();
+        assert!(
+            forwarded(&server, "wrong", "crypt-marta").await.is_err(),
+            "a wrong upstream bearer"
+        );
+        assert!(
+            forwarded(&server, "upstream-secret", "crypt-ada")
+                .await
+                .is_err(),
+            "an agent zerg does not host for this MUD"
+        );
+        assert!(
+            forwarded(&server, &ada_token, "crypt-marta").await.is_err(),
+            "an entity's own token never names another agent"
+        );
+        // Without the header, the upstream bearer is no entity's token.
+        let config = StreamableHttpClientTransportConfig::with_uri(server.url.as_str())
+            .auth_header("upstream-secret".to_owned());
+        assert!(
+            ().serve(StreamableHttpClientTransport::from_config(config))
+                .await
+                .is_err()
+        );
+    }
+
     #[tokio::test]
     async fn speech_reaches_the_room_and_no_further() {
         let server = start(game(), direct).await;

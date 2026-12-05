@@ -159,7 +159,7 @@ pub async fn run() -> anyhow::Result<Transcript> {
     let steward = crate::steward(
         &crate::config::MudConfig::default(),
         &rig.sup,
-        &[],
+        Vec::new(),
         std::collections::BTreeMap::new(),
         game.boot(),
     )?;

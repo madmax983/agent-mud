@@ -3,7 +3,8 @@
 //! lg keeps some things for its owner to decide: the goals an agent
 //! proposes for itself (and, with refine, its overlays). The supervisor
 //! starts every `lg serve` as its own user, so it is that owner, and the
-//! Steward acts as it over the socket ([`crate::littleguy::owner`]). Every
+//! Steward acts as it over the socket ([`crate::littleguy::owner`]), or
+//! through zerg's relay for an agent zerg hosts (ADR 0023). Every
 //! `every_secs`, for each daemon that runs (it never starts one), one pass:
 //!
 //! 1. Spend: a heartbeat tick's ledger rows, settled under a claim and
@@ -43,7 +44,7 @@ pub mod state;
 pub mod vet;
 
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
@@ -56,7 +57,7 @@ use tokio::task::JoinHandle;
 use crate::budget::{BudgetLevel, DAY_MS};
 use crate::held::assert_none_held;
 use crate::littleguy::owner::{
-    self, GoalEntry, OwnerRequest, OwnerResponse, PlanDecision, READ_TIMEOUT,
+    GoalEntry, LgLink, OwnerRequest, OwnerResponse, PlanDecision, READ_TIMEOUT,
 };
 use crate::littleguy::{PersonaText, RefineMode};
 use crate::mind::{BoxFuture, MindError, Usage};
@@ -73,6 +74,11 @@ pub trait OwnedDaemons: Send + Sync + std::fmt::Debug {
     fn entities(&self) -> Vec<EntityId>;
     /// The socket of a live daemon; never starts one.
     fn running_socket<'a>(&'a self, entity: &'a EntityId) -> BoxFuture<'a, Option<PathBuf>>;
+    /// Where the owner requests of a live daemon go: its socket, or zerg's
+    /// relay for an agent zerg hosts (ADR 0023). Never starts one.
+    fn running_link<'a>(&'a self, entity: &'a EntityId) -> BoxFuture<'a, Option<LgLink>> {
+        Box::pin(async move { self.running_socket(entity).await.map(LgLink::Socket) })
+    }
     /// A key that changes on every daemon start (the child pid).
     fn start_key<'a>(&'a self, entity: &'a EntityId) -> BoxFuture<'a, Option<u32>>;
     /// The author's persona text, token-free.
@@ -738,7 +744,7 @@ impl Steward {
         todo.sort_by(|a, b| a.0.cmp(&b.0));
         let mut runs = self.runs.lock().await;
         for (entity, d) in todo {
-            let Some(socket) = d.running_socket(&entity).await else {
+            let Some(socket) = d.running_link(&entity).await else {
                 // A daemon that starts later renders the revised card.
                 if let Some(run) = runs.get_mut(&entity) {
                     self.sync_persona(&*d, &entity, run, false).await;
@@ -751,7 +757,7 @@ impl Steward {
         drop(runs);
     }
 
-    async fn visit(&self, d: &dyn OwnedDaemons, e: &EntityId, socket: &Path, run: &mut Run) {
+    async fn visit(&self, d: &dyn OwnedDaemons, e: &EntityId, socket: &LgLink, run: &mut Run) {
         let now = self.sup.game().now_ms();
         let done = lock(&self.wakes_done).remove(e);
         if let Some(n) = done {
@@ -847,7 +853,7 @@ impl Steward {
         &self,
         d: &dyn OwnedDaemons,
         e: &EntityId,
-        socket: &Path,
+        socket: &LgLink,
         level: BudgetLevel,
         run: &mut Run,
     ) {
@@ -864,7 +870,10 @@ impl Steward {
         }
         // Any `reloaded` is success: lg's own watcher may have applied the
         // file first. No answer: the next pass sends it again.
-        match owner::request(socket, &OwnerRequest::Reload, self.owner_timeout).await {
+        match socket
+            .request(&OwnerRequest::Reload, self.owner_timeout)
+            .await
+        {
             Ok(OwnerResponse::Reloaded { .. }) => {
                 run.reload_owed = false;
                 let action = if want { "quiet" } else { "loud" };
@@ -877,8 +886,8 @@ impl Steward {
     }
 
     /// The approvals check after a daemon start: `off` is expected.
-    async fn check_approvals(&self, e: &EntityId, socket: &Path) {
-        match owner::request(socket, &OwnerRequest::Approvals, READ_TIMEOUT).await {
+    async fn check_approvals(&self, e: &EntityId, socket: &LgLink) {
+        match socket.request(&OwnerRequest::Approvals, READ_TIMEOUT).await {
             Ok(OwnerResponse::Off { .. }) => {}
             other => {
                 tracing::warn!(entity = %e, answer = ?other, "lg serve did not answer the approvals check with off");
@@ -887,8 +896,8 @@ impl Steward {
         }
     }
 
-    async fn read_plans(&self, socket: &Path, view: &mut AutonomyView) -> Option<Listing> {
-        match owner::request(socket, &OwnerRequest::Plans, READ_TIMEOUT).await {
+    async fn read_plans(&self, socket: &LgLink, view: &mut AutonomyView) -> Option<Listing> {
+        match socket.request(&OwnerRequest::Plans, READ_TIMEOUT).await {
             Ok(OwnerResponse::Plans { goals, ideas, .. }) => Some(Listing {
                 goals,
                 ideas: ideas.len(),
@@ -901,8 +910,8 @@ impl Steward {
         }
     }
 
-    async fn read_notes(&self, socket: &Path, view: &mut AutonomyView) -> Option<NotesView> {
-        match owner::request(socket, &OwnerRequest::Notes, READ_TIMEOUT).await {
+    async fn read_notes(&self, socket: &LgLink, view: &mut AutonomyView) -> Option<NotesView> {
+        match socket.request(&OwnerRequest::Notes, READ_TIMEOUT).await {
             Ok(OwnerResponse::Notes { notes }) => Some(NotesView {
                 count: notes.len(),
                 bytes: notes.iter().map(|n| n.name.len() + n.text.len()).sum(),
@@ -952,7 +961,7 @@ impl Steward {
     async fn reconcile(
         &self,
         e: &EntityId,
-        socket: &Path,
+        socket: &LgLink,
         run: &mut Run,
         listing: &mut Listing,
         now: u64,
@@ -1090,7 +1099,7 @@ impl Steward {
     async fn send(
         &self,
         e: &EntityId,
-        socket: &Path,
+        socket: &LgLink,
         run: &mut Run,
         listing: &mut Listing,
         action: IntentAction,
@@ -1105,7 +1114,7 @@ impl Steward {
             }
         };
         let req = OwnerRequest::Decide { decision, id };
-        let answer = match owner::request(socket, &req, self.owner_timeout).await {
+        let answer = match socket.request(&req, self.owner_timeout).await {
             Ok(OwnerResponse::Plans { goals, ideas, .. }) => Some(Listing {
                 goals,
                 ideas: ideas.len(),
@@ -1161,7 +1170,7 @@ impl Steward {
         &self,
         d: &dyn OwnedDaemons,
         e: &EntityId,
-        socket: &Path,
+        socket: &LgLink,
         run: &mut Run,
         listing: &mut Listing,
         now: u64,
@@ -1243,7 +1252,7 @@ impl Steward {
         &self,
         d: &dyn OwnedDaemons,
         e: &EntityId,
-        socket: &Path,
+        socket: &LgLink,
         run: &mut Run,
         listing: &mut Listing,
         g: &GoalEntry,
@@ -1408,7 +1417,7 @@ impl Steward {
     async fn decline(
         &self,
         e: &EntityId,
-        socket: &Path,
+        socket: &LgLink,
         run: &mut Run,
         listing: &mut Listing,
         g: &GoalEntry,

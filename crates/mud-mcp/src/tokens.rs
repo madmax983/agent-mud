@@ -41,6 +41,27 @@ struct Grant {
 #[derive(Default)]
 pub struct TokenRegistry {
     grants: Mutex<HashMap<String, Grant>>,
+    forwarded: Mutex<Option<Forwarded>>,
+}
+
+/// zerg's gateway as a caller (ADR 0023): one upstream bearer, and the
+/// token of each agent zerg names in its `X-Zerg-Agent` header.
+struct Forwarded {
+    /// The bearer zerg's gateway sends.
+    upstream: String,
+    /// The token each hosted agent acts as, by its zerg agent name.
+    agents: HashMap<String, String>,
+}
+
+/// Whether `a` and `b` are equal, in a time that does not depend on where
+/// they first differ.
+fn same_secret(a: &str, b: &str) -> bool {
+    let (a, b) = (a.as_bytes(), b.as_bytes());
+    let mut diff = u8::from(a.len() != b.len());
+    for (x, y) in a.iter().zip(b) {
+        diff |= x ^ y;
+    }
+    diff == 0
 }
 
 impl fmt::Debug for TokenRegistry {
@@ -111,6 +132,32 @@ impl TokenRegistry {
         self.lock().get(token).map(|g| g.entity.clone())
     }
 
+    /// Lets zerg's gateway call as the agents it hosts (ADR 0023). A call
+    /// with the bearer `upstream` and the header naming one of `agents`
+    /// acts as that agent's token, with its own cursor. A call with the
+    /// bearer and any other name, or none, gets nothing.
+    pub fn forward(&self, upstream: String, agents: HashMap<String, String>) {
+        *self
+            .forwarded
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = Some(Forwarded { upstream, agents });
+    }
+
+    /// The token and entity a forwarded call acts as: `bearer` must be the
+    /// upstream bearer, and `agent` an agent zerg hosts for this MUD.
+    #[must_use]
+    pub fn resolve_forwarded(&self, bearer: &str, agent: &str) -> Option<(String, EntityId)> {
+        let token = self
+            .forwarded
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .as_ref()
+            .filter(|f| same_secret(bearer, &f.upstream))
+            .and_then(|f| f.agents.get(agent).cloned())?;
+        let entity = self.resolve(&token)?;
+        Some((token, entity))
+    }
+
     /// Where `mud_events` resumes, for each live token of `entity`, when it
     /// names no `since_seq`; in no particular order. The tokens themselves
     /// stay hidden.
@@ -157,6 +204,37 @@ impl TokenRegistry {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_forwarded_agent_resolves_only_with_the_upstream_bearer() {
+        let reg = TokenRegistry::new();
+        let marta = reg.issue(EntityId::from("marta")).unwrap();
+        assert_eq!(
+            reg.resolve_forwarded("up", "crypt-marta"),
+            None,
+            "nothing forwarded yet"
+        );
+        reg.forward(
+            "up".into(),
+            HashMap::from([("crypt-marta".to_owned(), marta.clone())]),
+        );
+        assert_eq!(
+            reg.resolve_forwarded("up", "crypt-marta"),
+            Some((marta.clone(), EntityId::from("marta")))
+        );
+        assert_eq!(reg.resolve_forwarded("upx", "crypt-marta"), None);
+        assert_eq!(reg.resolve_forwarded("", "crypt-marta"), None);
+        assert_eq!(reg.resolve_forwarded("up", "crypt-vich"), None);
+        assert!(reg.revoke(&marta));
+        assert_eq!(
+            reg.resolve_forwarded("up", "crypt-marta"),
+            None,
+            "a revoked token"
+        );
+        assert!(same_secret("abc", "abc"));
+        assert!(!same_secret("abc", "abd"));
+        assert!(!same_secret("abc", "abcd"));
+    }
 
     #[test]
     fn issued_tokens_resolve_to_their_entity() {

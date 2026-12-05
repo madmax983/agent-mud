@@ -83,6 +83,14 @@ NPC speaks at a time, a name said in the room goes next, and the scene
 ends at its cap or token budget. Still open: a talkativeness field as a
 tie-break, and a scene that outlives a restart.
 
+## Minds hosted on zerg
+
+Built in [ADR 0023](adr/0023-minds-hosted-on-zerg.md). `[zerg]` hosts a
+tier, or a list of entities, as zerg agents on Sprites; local and hosted
+minds share one world. It needs zerg's app routes and `--forward-agent`
+(zerg milestone Z15). Still open: a toolset name per app, so one zerg
+serves two worlds, and the spend of a hosted heartbeat.
+
 ## Upstream littleguy asks
 
 The autonomy work (ADR 0015, ADR 0016) asks littleguy for these, as
