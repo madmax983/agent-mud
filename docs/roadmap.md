@@ -68,6 +68,13 @@ what its character knows and hears named, and a `say` teaches it to the
 room. Still open: regions and factions as scopes, a `tell` that spreads
 lore, and a told entry linked to its memory episode (ask 19).
 
+## Ties are facts the server keeps
+
+Built in [ADR 0021](adr/0021-ties-are-facts-the-server-keeps.md). The
+world records who met whom, debts and oaths, and each wake shows a
+character its own ties. Still open: an `employer` tie for a pack that
+pays wages, collecting a debt, and a reputation for a broken oath.
+
 ## Upstream littleguy asks
 
 The autonomy work (ADR 0015, ADR 0016) asks littleguy for these, as

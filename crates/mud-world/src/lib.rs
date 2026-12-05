@@ -23,6 +23,7 @@ pub mod schedule;
 pub mod side;
 pub mod state;
 pub mod store;
+pub mod ties;
 
 pub use engine::{
     Audit, CAME_TO_TAG, CommandResult, ErrorCode, HookStatus, HooksChange, LoginError, StateChange,

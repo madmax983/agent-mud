@@ -354,6 +354,10 @@ impl World {
         if let (false, Some(obj)) = (post.is_null(), v.as_object_mut()) {
             obj.insert("post".into(), post);
         }
+        let ties = self.ties_view(&me.id);
+        if let (false, Some(obj)) = (ties.is_null(), v.as_object_mut()) {
+            obj.insert("ties".into(), ties);
+        }
         v
     }
 

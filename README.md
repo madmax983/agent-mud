@@ -327,6 +327,12 @@ rumour travels as fast as someone walks it. Set `spreads = false` for a
 secret. `mud card import` drafts a card's lorebook as `lore.toml` entries.
 `worlds/crypt-v01/lore.toml` shows each kind.
 
+The world also keeps the ties between characters (ADR 0021). Speech, a
+gift or a trade records who met whom. `lend 10s to kestrel` moves the
+coin and records the debt; `repay`, `forgive`, `swear <who> <oath>` and
+`release <who>` do the rest. Each character's `sheet`, and each wake of
+its mind, shows its own ties under `ties`, and no one else's.
+
 ## Real minds
 
 Copy [`mud.toml.example`](mud.toml.example) to `mud.toml` and pick a runtime

@@ -144,7 +144,7 @@ impl World {
     }
 
     /// Reads an amount such as `10`, `10s` or `10 silver`.
-    fn amount(&self, what: &str) -> Option<i64> {
+    pub(super) fn amount(&self, what: &str) -> Option<i64> {
         let cur = &self.pack.economy.currency;
         let t = what.trim().to_ascii_lowercase();
         let digits: String = t.chars().take_while(char::is_ascii_digit).collect();

@@ -188,7 +188,8 @@ room; a failure sends a private `self_control_nudge`.
 
 Perception and movement: `look`, `exits`, `examine`, `move`, `inventory`,
 `sheet`. Social: `say`, `emote`, `tell`, `board read|post`. Economy and
-items: `take`, `drop`, `give`, `buy`, `sell`, `equip`, `use`. Action and
+items: `take`, `drop`, `give`, `buy`, `sell`, `equip`, `use`. Ties
+(ADR 0021): `lend`, `repay`, `forgive`, `swear`, `release`. Action and
 combat: `attack`, `defend`, `flee`, `attempt <skill> [on <target>]`.
 
 MCP tools: `mud_look`, `mud_sheet`, `mud_events(since_seq)` (with

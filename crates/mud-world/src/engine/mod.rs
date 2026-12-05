@@ -11,6 +11,7 @@ mod look;
 mod lore;
 mod script;
 mod social;
+mod ties;
 
 pub use script::{DECLINED, HookStatus, Inadmissible};
 
@@ -941,6 +942,11 @@ impl World {
             Command::Take { item, from } => self.take(ctx, actor, item, from.as_deref()),
             Command::Drop { item } => self.drop_item(ctx, actor, item),
             Command::Give { what, to } => self.give(ctx, actor, what, to),
+            Command::Lend { amount, to } => self.lend(ctx, actor, amount, to),
+            Command::Repay { amount, to } => self.repay(ctx, actor, amount, to),
+            Command::Forgive { who } => self.forgive(ctx, actor, who),
+            Command::Swear { to, text } => self.swear(ctx, actor, to, text),
+            Command::Release { who } => self.release(ctx, actor, who),
             Command::Buy { item, from } => self.buy(ctx, actor, item, from.as_deref()),
             Command::Sell { item, to } => self.sell(ctx, actor, item, to.as_deref()),
             Command::List { keeper } => self.list(actor, keeper.as_deref()),
@@ -1158,6 +1164,7 @@ impl World {
             player_actor,
             party_rooms,
         };
+        self.meet_by(&event);
         note_player_act(&mut self.player_acts, &event);
         self.log.push_back(event.clone());
         while self.log.len() > EVENT_LOG_CAP {
@@ -1562,6 +1569,8 @@ mod tests;
 mod downed_tests;
 #[cfg(test)]
 mod lore_tests;
+#[cfg(test)]
+mod ties_tests;
 
 #[cfg(test)]
 mod script_tests;
