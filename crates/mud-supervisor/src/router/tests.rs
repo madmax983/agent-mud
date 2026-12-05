@@ -51,6 +51,23 @@ fn queued_for(notes: &[RouteNote], who: &str) -> Option<(Priority, u64)> {
     })
 }
 
+/// A router with the scene director off.
+fn no_scenes() -> RouterConfig {
+    RouterConfig {
+        scene: crate::scene::SceneConfig {
+            enabled: false,
+            ..crate::scene::SceneConfig::default()
+        },
+        ..RouterConfig::default()
+    }
+}
+
+fn held_for(notes: &[RouteNote], who: &str) -> bool {
+    notes
+        .iter()
+        .any(|n| matches!(n, RouteNote::Held { entity, .. } if entity.as_str() == who))
+}
+
 fn dropped_for(notes: &[RouteNote], who: &str) -> Option<String> {
     notes.iter().find_map(|n| match n {
         RouteNote::Dropped { entity, why, .. } if entity.as_str() == who => Some(why.clone()),
@@ -113,7 +130,9 @@ fn naming_or_telling_wakes_at_once() {
 #[test]
 fn agents_alone_get_two_turns_then_silence() {
     let mut w = world();
-    let mut r = Router::new(RouterConfig::default());
+    // The scene director would hold Marta's wake once Ada arrives; this
+    // test is about the anti-chatter counter alone.
+    let mut r = Router::new(no_scenes());
     let rt = HashMap::new();
     let vich = id("vich");
     let marta = id("marta");
@@ -201,6 +220,15 @@ fn an_agent_pcs_chatter_batches_like_a_humans() {
     let rt = HashMap::new();
     vich_in_the_taproom(&mut w, &mut r, &rt);
     let kestrel = id("pc_kestrel");
+    w.bring_online(&kestrel, 50);
+    w.drain_fresh();
+    let n = run(&mut w, &mut r, &rt, &kestrel, "say quiet in here", 1_000);
+    // Vich and Marta both hear it, so a scene opens, as for a human.
+    assert!(r.scene(&RoomId::from("rusty_flagon_taproom")).is_some());
+    assert!(held_for(&n, "vich"));
+    let mut w = world();
+    let mut r = Router::new(no_scenes());
+    vich_in_the_taproom(&mut w, &mut r, &rt);
     w.bring_online(&kestrel, 50);
     w.drain_fresh();
     let n = run(&mut w, &mut r, &rt, &kestrel, "say quiet in here", 1_000);

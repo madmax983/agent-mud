@@ -75,6 +75,14 @@ world records who met whom, debts and oaths, and each wake shows a
 character its own ties. Still open: an `employer` tie for a pack that
 pays wages, collecting a debt, and a reputation for a broken oath.
 
+## A scene director gives turns
+
+Built in [ADR 0022](adr/0022-a-scene-director-gives-turns.md). With a
+player and two or more NPC minds in a room, the router opens a scene: one
+NPC speaks at a time, a name said in the room goes next, and the scene
+ends at its cap or token budget. Still open: a talkativeness field as a
+tie-break, and a scene that outlives a restart.
+
 ## Upstream littleguy asks
 
 The autonomy work (ADR 0015, ADR 0016) asks littleguy for these, as

@@ -1151,7 +1151,7 @@ impl Supervisor {
                 // A player acted there just now: try again in a few
                 // minutes. A wake that loses the tick comes back sooner
                 // (`after_tick`).
-                RouteNote::Dropped { .. } => pick(h, 120_000, 600_000),
+                RouteNote::Dropped { .. } | RouteNote::Held { .. } => pick(h, 120_000, 600_000),
             };
             let next_ms = now.saturating_add(wait.max(1));
             if let Some(s) = lock(&self.state).get_mut(&id) {
@@ -1201,6 +1201,12 @@ impl Supervisor {
         let online = self.online();
         let held = self.held();
         self.booked_wakes(now, &online, &held);
+        // The scene director gives its turns before the due wakes are
+        // taken (ADR 0022).
+        let scene_notes = self.game.read(|w| lock(&self.router).direct_scenes(w, now));
+        for n in scene_notes {
+            self.publish(ObserverEvent::Route(n));
+        }
         let mut wakes = lock(&self.router).resumes_due(|e| online.contains(e) && !held.contains(e));
         wakes.extend(lock(&self.router).due_where(now, |e| !held.contains(e)));
         let mut tasks: Vec<JoinHandle<()>> = wakes
@@ -1538,6 +1544,7 @@ impl Supervisor {
                 s.budget.level(end)
             })
         };
+        lock(&self.router).scene_spend(&wake.entity, usage.tally().tokens);
         self.publish(ObserverEvent::WakeFinished {
             entity: wake.entity.clone(),
             ok,

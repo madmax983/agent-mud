@@ -333,6 +333,14 @@ coin and records the debt; `repay`, `forgive`, `swear <who> <oath>` and
 `release <who>` do the rest. Each character's `sheet`, and each wake of
 its mind, shows its own ties under `ties`, and no one else's.
 
+When a player speaks or acts in a room with two or more NPC minds, the
+scene director (ADR 0022) has them take turns instead of all answering
+at once. One NPC wakes at a time, in a fixed order, and an NPC named in
+the room goes next. The scene ends after `max_turns` turns (default 6) or
+`token_budget` tokens (default 0, no limit), set under
+`[supervisor.scene]`. The player's next act opens a new one. A tell, an
+attack or a trade aimed at an NPC still wakes it at once.
+
 ## Real minds
 
 Copy [`mud.toml.example`](mud.toml.example) to `mud.toml` and pick a runtime
@@ -421,6 +429,7 @@ flowchart LR
 | The server owns physics | every change is `World::execute` of one parsed line; property test over random play keeps items and money conserved |
 | Information is local | each event names its recipients when emitted; `mud_events` returns only those |
 | Zero tokens in empty rooms | event-driven wakes; a macro-tick waits only while another player acted in the room within `macro_defer_ms` (proved, ADR 0003); anti-chatter (proved) |
+| One NPC speaks at a time | the scene director (ADR 0022): with a player and two or more NPC minds in a room, one turn is out at a time, up to `max_turns`, and only while a player is there (proved) |
 | Untrusted speech is data | `untrusted_text` never enters narratives or cues; policy codes such as `POLICY_TRADE_REQUIRED` |
 | Setting-agnostic engine | rooms, items, skills, skill effects, traits, shops and their fixtures, posts, recovery, death and retreat rules, cast and scripts are pack data |
 | Secrets stay out of the world | passwords, hashes and tokens live in `mud-accounts`; tests check no event, `Audit`, snapshot, view or trace log holds one; every name gets the same `Password:` prompt and one bcrypt verify (proved route kernel, ADR 0009) |

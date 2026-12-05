@@ -21,6 +21,7 @@ pub mod persist;
 pub mod replay;
 pub mod router;
 pub mod runtime;
+pub mod scene;
 pub mod scripted;
 pub mod steward;
 pub mod ticks;

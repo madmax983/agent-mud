@@ -26,5 +26,6 @@ number, and the number is assigned when the ADR merges.
 | [0019](0019-card-revisions-by-the-steward.md) | A mind revises its own card through the Steward: `mud_revise_card`, the goal kernel, a council, and the owner's roll back |
 | [0020](0020-a-lorebook-known-by-who-heard-it.md) | A lorebook known only by who heard it: `lore.toml`, `known_by`, a wake's `lore` line, and rumours that travel on foot |
 | [0021](0021-ties-are-facts-the-server-keeps.md) | Ties are facts the server keeps: `met`, debts and oaths in `world.db`, `lend`, `repay`, `forgive`, `swear`, `release`, and each wake's `you.ties` |
+| [0022](0022-a-scene-director-gives-turns.md) | A scene director gives turns: with a player and two or more NPC minds in a room, one speaks at a time, a name goes next, up to `[supervisor.scene] max_turns` and `token_budget` |
 
 Planned work that these decisions shape is in [the roadmap](../roadmap.md).

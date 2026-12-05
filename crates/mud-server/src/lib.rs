@@ -337,6 +337,7 @@ fn supervisor_config(cfg: &MudConfig, pack: &WorldPack) -> anyhow::Result<Superv
         wake_timeout_ms_by_tier: s.wake_timeout_ms_by_tier,
         router: mud_supervisor::router::RouterConfig {
             macro_defer_ms: s.macro_defer_ms,
+            scene: s.scene.clone(),
             ..mud_supervisor::router::RouterConfig::default()
         },
         ..SupervisorConfig::default()

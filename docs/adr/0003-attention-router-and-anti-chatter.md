@@ -187,3 +187,11 @@ anyway. So a player now defers an agent's macro tick only while it acts:
   (`Router::tick_wake_ended`): an act of a later wake is not the tick's
   turn. The router may read the wake's own acts after the wake ends, so
   the bound is the world's last seq at that end, not the time.
+
+## Amended by ADR 0022: scenes
+
+With a player and two or more NPC minds in a room, a scene holds the
+NPCs' wakes from that room and gives one turn at a time, up to a cap
+([ADR 0022](0022-a-scene-director-gives-turns.md)). It acts after the
+anti-chatter rule and gives no turn without a player in the room, so the
+chatter proofs hold unchanged.

@@ -210,6 +210,16 @@ wake_timeout_ms = 120000
 replay_max_age_ms = 120000       # such an event, or a reactive plan, older than this is not replayed (0..=1 day)
 booking_max_late_ms = 86400000   # a booking overdue by more is dropped, held or not, live or at boot (0..=30 days)
 catchup_spread_ms = 120000       # a missed macro tick fires once, within this of boot (0..=1 h)
+# The scene director (ADR 0022). When a player's act reaches two or more NPC
+# minds in one room, they take turns: one wakes at a time, a name said in the
+# room goes next, and the scene ends at its cap or budget. A player's next act
+# after that opens a new scene. With no player left in the room the scene
+# closes, and the anti-chatter bound governs the room again.
+[supervisor.scene]
+enabled = true                   # false: every NPC wakes on a player's act, as before
+max_turns = 6                    # the most turns one scene gives (1..=64)
+token_budget = 0                 # the most tokens one scene's turns may spend; 0 is no limit
+turn_timeout_ms = 180000         # a turn whose wake has not started by then passes on (1 s..=1 h)
 [supervisor.wake_timeout_ms_by_tier] # one tier's wake bound; unset: wake_timeout_ms
 # ambient = 120000               # background NPCs
 # persistent = 120000            # named NPCs
