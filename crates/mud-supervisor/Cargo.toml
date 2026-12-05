@@ -14,6 +14,8 @@ autumn-harvest-agent = { version = "0.11.0", features = ["sqlite", "openai", "an
 autumn-harvest-sqlite = "0.11.0"
 autumn-plugin-agent = "0.5"
 jiff = "1"
+reqwest = { version = "0.13", default-features = false, features = ["json"] }
+rustls = { version = "0.23", default-features = false, features = ["ring"] }
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
@@ -25,6 +27,7 @@ unicode-general-category = "1.1"
 unicode-normalization = "0.1.26"
 
 [dev-dependencies]
+axum = "0.8"
 proptest.workspace = true
 rusqlite = { version = "0.42", features = ["bundled"] }
 tempfile.workspace = true

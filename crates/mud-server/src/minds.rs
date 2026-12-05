@@ -11,13 +11,16 @@ use mud_mcp::TokenRegistry;
 use mud_script::{MindRuntime, ScriptHost};
 use mud_supervisor::ambient::AmbientMind;
 use mud_supervisor::harvest::{HarvestMind, HarvestPersona};
-use mud_supervisor::littleguy::{LittleguyConfig, LittleguyMind, Persona};
+use mud_supervisor::littleguy::{LittleguyConfig, LittleguyMind, Persona, PersonaText};
 use mud_supervisor::mind::Mind;
 use mud_supervisor::scripted::ScriptedMind;
+use mud_supervisor::steward::OwnedDaemons;
+use mud_supervisor::zerg::ZergClient;
+use mud_supervisor::zerg::mind::ZergMind;
 use mud_world::pack::{CastDef, Tier};
 use mud_world::{EntityId, Game, Seq, WorldPack};
 
-use crate::config::{ModelConfig, MudConfig, Runtime};
+use crate::config::{Env, ModelConfig, MudConfig, Runtime};
 
 /// The minds of a world, and the littleguy daemons to stop at exit.
 #[derive(Debug)]
@@ -26,6 +29,25 @@ pub struct Minds {
     pub by_entity: HashMap<EntityId, Arc<dyn Mind>>,
     /// The littleguy minds, one per model alias.
     pub littleguy: Vec<Arc<LittleguyMind>>,
+    /// The minds zerg hosts, one per model alias (ADR 0023).
+    pub zerg: Vec<Arc<ZergMind>>,
+}
+
+impl Minds {
+    /// Every lg daemon the Steward watches: the local ones, then the
+    /// ones zerg hosts.
+    #[must_use]
+    pub fn daemons(&self) -> Vec<Arc<dyn OwnedDaemons>> {
+        self.littleguy
+            .iter()
+            .map(|m| Arc::clone(m) as Arc<dyn OwnedDaemons>)
+            .chain(
+                self.zerg
+                    .iter()
+                    .map(|m| Arc::clone(m) as Arc<dyn OwnedDaemons>),
+            )
+            .collect()
+    }
 }
 
 const fn runtime_for(cfg: &MudConfig, tier: Tier) -> Option<Runtime> {
@@ -48,17 +70,10 @@ fn model<'a>(cfg: &'a MudConfig, alias: &str) -> anyhow::Result<&'a ModelConfig>
         .with_context(|| format!("no [models.{alias}] (or [models.default]) in the config"))
 }
 
-fn littleguy_mind(
-    cfg: &MudConfig,
-    pack: &WorldPack,
-    alias: &str,
-    members: &[(&EntityId, &CastDef)],
-    body: &str,
-    tokens: &TokenRegistry,
-    cursor: &dyn Fn(&EntityId) -> Seq,
-) -> anyhow::Result<LittleguyMind> {
+/// The lg config of model `alias`, local or hosted.
+fn lg_config(cfg: &MudConfig, alias: &str) -> LittleguyConfig {
     let lg = &cfg.littleguy;
-    let config = LittleguyConfig {
+    LittleguyConfig {
         bin: lg.bin.clone(),
         data_dir: lg.data_dir.clone(),
         mcp_url: cfg.server.mcp_url(),
@@ -78,7 +93,19 @@ fn littleguy_mind(
         window: lg.window,
         refine: lg.refine,
         ..LittleguyConfig::default()
-    };
+    }
+}
+
+fn littleguy_mind(
+    cfg: &MudConfig,
+    pack: &WorldPack,
+    alias: &str,
+    members: &[(&EntityId, &CastDef)],
+    body: &str,
+    tokens: &TokenRegistry,
+    cursor: &dyn Fn(&EntityId) -> Seq,
+) -> anyhow::Result<LittleguyMind> {
+    let config = lg_config(cfg, alias);
     let mut personas = HashMap::new();
     for (id, c) in members {
         let token = tokens
@@ -96,6 +123,74 @@ fn littleguy_mind(
         );
     }
     Ok(LittleguyMind::new(config, personas))
+}
+
+/// A mind zerg hosts for `members` (ADR 0023). Each member gets an MCP
+/// token at its cursor, as a local one does. zerg's gateway forwards the
+/// agent's name, and `forwarded` maps that name to the token.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the same inputs as littleguy_mind, plus the shared client and the map"
+)]
+fn zerg_mind(
+    cfg: &MudConfig,
+    pack: &WorldPack,
+    alias: &str,
+    members: &[(&EntityId, &CastDef)],
+    body: &str,
+    tokens: &TokenRegistry,
+    cursor: &dyn Fn(&EntityId) -> Seq,
+    client: &Arc<ZergClient>,
+    forwarded: &mut HashMap<String, String>,
+) -> anyhow::Result<ZergMind> {
+    let mut personas = HashMap::new();
+    for (id, c) in members {
+        personas.insert(
+            (*id).clone(),
+            PersonaText {
+                name: c.name.clone(),
+                persona: pack.persona_prompt(id),
+                goal: c.goal.clone(),
+                body: body.to_owned(),
+            },
+        );
+    }
+    let mind = ZergMind::new(Arc::clone(client), lg_config(cfg, alias), personas)
+        .map_err(|e| anyhow::anyhow!("{e}"))?;
+    for (agent, id) in mind.agents() {
+        let token = tokens
+            .issue_at(id.clone(), cursor(&id))
+            .map_err(|e| anyhow::anyhow!("{e}"))?;
+        forwarded.insert(agent, token);
+    }
+    Ok(mind)
+}
+
+/// The runtime of `id`: zerg when `[zerg] entities` names it.
+fn hosted_runtime(cfg: &MudConfig, id: &EntityId, rt: Runtime) -> Runtime {
+    if cfg.zerg.entities.iter().any(|e| e == id.as_str()) {
+        Runtime::Zerg
+    } else {
+        rt
+    }
+}
+
+/// Checks that every entity `[zerg] entities` names is an agent of the
+/// cast that may live on zerg.
+fn check_hosted(cfg: &MudConfig, pack: &WorldPack) -> anyhow::Result<()> {
+    for e in &cfg.zerg.entities {
+        let id = EntityId::from(e.as_str());
+        let c = pack
+            .cast
+            .get(&id)
+            .with_context(|| format!("[zerg] entities names {e}, who is not in the cast"))?;
+        anyhow::ensure!(
+            matches!(c.mind.tier, Tier::Persistent | Tier::Turing),
+            "[zerg] entities names {e}, a {:?} entity; zerg hosts persistent and turing minds",
+            c.mind.tier
+        );
+    }
+    Ok(())
 }
 
 /// The world's scripts, for the minds: the host and the game it reads.
@@ -144,6 +239,61 @@ fn harvest_persona(pack: &WorldPack, id: &EntityId, c: &CastDef, body: &str) -> 
     }
 }
 
+/// The harvest mind of model `alias` for `members`.
+fn harvest_mind(
+    cfg: &MudConfig,
+    pack: &WorldPack,
+    alias: &str,
+    members: &[(&EntityId, &CastDef)],
+    body: &str,
+) -> anyhow::Result<Arc<dyn Mind>> {
+    let m = model(cfg, alias)?;
+    let client: Arc<dyn AgentModel> = Arc::new(
+        OpenAiModel::with_key_from(&m.base_url, m.model.clone(), &m.key_env)
+            .map_err(|e| anyhow::anyhow!("model {alias}: {e}"))?,
+    );
+    let personas = members
+        .iter()
+        .map(|(id, c)| ((*id).clone(), harvest_persona(pack, id, c, body)))
+        .collect();
+    Ok(Arc::new(
+        HarvestMind::new(client, Some(cfg.littleguy.data_dir.clone()), personas)
+            .with_history(cfg.minds.harvest.history()?),
+    ))
+}
+
+/// The plugin-agent mind of model `alias` for ambient `members`.
+fn ambient_mind(
+    cfg: &MudConfig,
+    pack: &WorldPack,
+    alias: &str,
+    members: &[(&EntityId, &CastDef)],
+    body: &str,
+) -> anyhow::Result<Arc<dyn Mind>> {
+    let m = model(cfg, alias)?;
+    let key = std::env::var(&m.key_env)
+        .with_context(|| format!("{} is not set (model {alias})", m.key_env))?;
+    let client: Arc<dyn LlmClient> = Arc::new(
+        OpenAiCompatibleClient::new(m.base_url.clone(), m.model.clone(), key)
+            .map_err(|e| anyhow::anyhow!("model {alias}: {e}"))?,
+    );
+    let cards = members
+        .iter()
+        .map(|(id, c)| {
+            (
+                (*id).clone(),
+                (
+                    c.name.clone(),
+                    pack.persona_prompt(id),
+                    c.goal.clone(),
+                    body.to_owned(),
+                ),
+            )
+        })
+        .collect();
+    Ok(Arc::new(AmbientMind::new(client, cards)))
+}
+
 /// Builds every mind.
 ///
 /// Littleguy entities get a fresh MCP token each, whose `mud_events`
@@ -161,6 +311,29 @@ pub fn build(
     cursor: &dyn Fn(&EntityId) -> Seq,
     scripts: Option<MindScripts<'_>>,
 ) -> anyhow::Result<Minds> {
+    build_in(
+        cfg,
+        pack,
+        tokens,
+        cursor,
+        scripts,
+        &crate::config::process_env,
+    )
+}
+
+/// [`build`], with zerg's secrets read from `env`.
+///
+/// # Errors
+/// As [`build`], and `[zerg]` cannot work: no URL or app, or a token
+/// variable is unset.
+pub fn build_in(
+    cfg: &MudConfig,
+    pack: &WorldPack,
+    tokens: &TokenRegistry,
+    cursor: &dyn Fn(&EntityId) -> Seq,
+    scripts: Option<MindScripts<'_>>,
+    env: Env<'_>,
+) -> anyhow::Result<Minds> {
     let mut mind = ScriptedMind::from_cast(&pack.cast);
     if let Some(s) = scripts {
         mind = mind.with_scripts(Arc::clone(s.host), Arc::clone(s.game), cfg.world.seed);
@@ -168,14 +341,18 @@ pub fn build(
     let scripted: Arc<dyn Mind> = Arc::new(mind);
     let mut by_entity: HashMap<EntityId, Arc<dyn Mind>> = HashMap::new();
     let mut groups: HashMap<(Runtime, String), Vec<(&EntityId, &CastDef)>> = HashMap::new();
+    check_hosted(cfg, pack)?;
     for (id, c) in &pack.cast {
         let Some(rt) = runtime_for(cfg, c.mind.tier) else {
             continue;
         };
-        let rt = effective_runtime(cfg, id, rt, scripts);
+        let rt = hosted_runtime(cfg, id, effective_runtime(cfg, id, rt, scripts));
         match rt {
             Runtime::Scripted => {
                 by_entity.insert(id.clone(), Arc::clone(&scripted));
+            }
+            Runtime::Zerg if c.mind.tier == Tier::Ambient => {
+                anyhow::bail!("{id}: zerg hosts persistent and turing minds, not ambient ones");
             }
             Runtime::PluginAgent if c.mind.tier != Tier::Ambient => {
                 anyhow::bail!(
@@ -193,52 +370,40 @@ pub fn build(
     // `help` gives, never a rate of its own.
     let body = pack.body_rules();
     let mut littleguy = Vec::new();
+    let mut zerg = Vec::new();
+    let mut forwarded = HashMap::new();
+    let client = if groups.keys().any(|(rt, _)| *rt == Runtime::Zerg) {
+        Some(Arc::new(
+            ZergClient::new(cfg.zerg.app_in(env)?).map_err(|e| anyhow::anyhow!("{e}"))?,
+        ))
+    } else {
+        None
+    };
     for ((rt, alias), members) in groups {
         let mind: Arc<dyn Mind> = match rt {
-            Runtime::Harvest => {
-                let m = model(cfg, &alias)?;
-                let client: Arc<dyn AgentModel> = Arc::new(
-                    OpenAiModel::with_key_from(&m.base_url, m.model.clone(), &m.key_env)
-                        .map_err(|e| anyhow::anyhow!("model {alias}: {e}"))?,
-                );
-                let personas = members
-                    .iter()
-                    .map(|(id, c)| ((*id).clone(), harvest_persona(pack, id, c, &body)))
-                    .collect();
-                Arc::new(
-                    HarvestMind::new(client, Some(cfg.littleguy.data_dir.clone()), personas)
-                        .with_history(cfg.minds.harvest.history()?),
-                )
-            }
-            Runtime::PluginAgent => {
-                let m = model(cfg, &alias)?;
-                let key = std::env::var(&m.key_env)
-                    .with_context(|| format!("{} is not set (model {alias})", m.key_env))?;
-                let client: Arc<dyn LlmClient> = Arc::new(
-                    OpenAiCompatibleClient::new(m.base_url.clone(), m.model.clone(), key)
-                        .map_err(|e| anyhow::anyhow!("model {alias}: {e}"))?,
-                );
-                let cards = members
-                    .iter()
-                    .map(|(id, c)| {
-                        (
-                            (*id).clone(),
-                            (
-                                c.name.clone(),
-                                pack.persona_prompt(id),
-                                c.goal.clone(),
-                                body.clone(),
-                            ),
-                        )
-                    })
-                    .collect();
-                Arc::new(AmbientMind::new(client, cards))
-            }
+            Runtime::Harvest => harvest_mind(cfg, pack, &alias, &members, &body)?,
+            Runtime::PluginAgent => ambient_mind(cfg, pack, &alias, &members, &body)?,
             Runtime::Littleguy => {
                 let m = Arc::new(littleguy_mind(
                     cfg, pack, &alias, &members, &body, tokens, cursor,
                 )?);
                 littleguy.push(Arc::clone(&m));
+                m
+            }
+            Runtime::Zerg => {
+                let client = client.as_ref().context("a zerg mind with no zerg client")?;
+                let m = Arc::new(zerg_mind(
+                    cfg,
+                    pack,
+                    &alias,
+                    &members,
+                    &body,
+                    tokens,
+                    cursor,
+                    client,
+                    &mut forwarded,
+                )?);
+                zerg.push(Arc::clone(&m));
                 m
             }
             Runtime::Scripted => continue,
@@ -252,9 +417,13 @@ pub fn build(
             tracing::warn!("{w}");
         }
     }
+    if !forwarded.is_empty() {
+        tokens.forward(cfg.zerg.upstream_token_in(env)?, forwarded);
+    }
     Ok(Minds {
         by_entity,
         littleguy,
+        zerg,
     })
 }
 

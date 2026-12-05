@@ -27,3 +27,4 @@ pub mod steward;
 pub mod ticks;
 pub mod turing;
 pub mod wakes;
+pub mod zerg;

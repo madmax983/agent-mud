@@ -31,6 +31,104 @@ pub struct MudConfig {
     pub scripts: ScriptsSection,
     /// Player accounts.
     pub accounts: AccountsSection,
+    /// zerg, when it hosts minds (ADR 0023).
+    pub zerg: ZergSection,
+}
+
+/// `[zerg]`: the MUD as a zerg app (ADR 0023). zerg hosts the mind of each
+/// entity in `entities`, and of every entity of a tier set to `"zerg"`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct ZergSection {
+    /// zerg's public URL, such as `https://zerg.example`.
+    pub url: Option<String>,
+    /// The app name zerg registered for this world.
+    pub app: String,
+    /// The variable that holds the app token, `zapp.<app>.<mac>`.
+    pub token_env: String,
+    /// The variable that holds the bearer zerg's gateway sends to `/mcp`.
+    pub upstream_token_env: String,
+    /// Entities zerg hosts, whatever their tier's runtime.
+    pub entities: Vec<String>,
+}
+
+impl Default for ZergSection {
+    fn default() -> Self {
+        Self {
+            url: None,
+            app: String::new(),
+            token_env: "ZERG_APP_TOKEN".into(),
+            upstream_token_env: "MUD_ZERG_UPSTREAM_TOKEN".into(),
+            entities: Vec::new(),
+        }
+    }
+}
+
+impl ZergSection {
+    /// The app, with its token from the environment.
+    ///
+    /// # Errors
+    /// No URL or app is set, the URL is not http(s), or the token
+    /// variable is unset or empty.
+    pub fn app(&self) -> anyhow::Result<mud_supervisor::zerg::ZergApp> {
+        self.app_in(&process_env)
+    }
+
+    /// [`Self::app`], with the token read from `env`.
+    ///
+    /// # Errors
+    /// As [`Self::app`].
+    pub fn app_in(&self, env: Env<'_>) -> anyhow::Result<mud_supervisor::zerg::ZergApp> {
+        let url = self
+            .url
+            .clone()
+            .filter(|u| u.starts_with("https://") || u.starts_with("http://"))
+            .ok_or_else(|| anyhow::anyhow!("[zerg] url must be zerg's http(s) URL"))?;
+        anyhow::ensure!(
+            mud_supervisor::zerg::is_app_name(&self.app),
+            "[zerg] app must be lowercase letters, digits and `-`, not {:?}",
+            self.app
+        );
+        let token = env_secret(env, &self.token_env, "[zerg] token_env")?;
+        Ok(mud_supervisor::zerg::ZergApp {
+            url,
+            app: self.app.clone(),
+            token,
+        })
+    }
+
+    /// The bearer zerg's gateway sends, from the environment.
+    ///
+    /// # Errors
+    /// The variable is unset or empty.
+    pub fn upstream_token(&self) -> anyhow::Result<String> {
+        self.upstream_token_in(&process_env)
+    }
+
+    /// [`Self::upstream_token`], read from `env`.
+    ///
+    /// # Errors
+    /// As [`Self::upstream_token`].
+    pub fn upstream_token_in(&self, env: Env<'_>) -> anyhow::Result<String> {
+        env_secret(env, &self.upstream_token_env, "[zerg] upstream_token_env")
+    }
+}
+
+/// Where a secret is read: the process environment, or a test's map.
+pub type Env<'a> = &'a dyn Fn(&str) -> Option<String>;
+
+/// The process environment.
+#[must_use]
+pub fn process_env(name: &str) -> Option<String> {
+    std::env::var(name).ok()
+}
+
+/// The value of the variable `name`, which must be set and not empty.
+fn env_secret(env: Env<'_>, name: &str, key: &str) -> anyhow::Result<String> {
+    env(name)
+        .filter(|v| !v.trim().is_empty())
+        .map(|v| v.trim().to_owned())
+        .ok_or_else(|| anyhow::anyhow!("{name} ({key}) is not set"))
 }
 
 /// One throttle's knobs.
@@ -521,6 +619,8 @@ pub enum Runtime {
     Littleguy,
     /// An autumn-plugin-agent loop (ambient NPCs).
     PluginAgent,
+    /// An `lg serve` that zerg hosts ([`ZergSection`], ADR 0023).
+    Zerg,
 }
 
 /// `[minds]`.
@@ -1120,6 +1220,46 @@ mod tests {
         assert_eq!(d.minds.persistent, Runtime::Scripted);
         assert_eq!(d.server.mcp_url(), "http://127.0.0.1:3000/mcp");
         assert!(toml::from_str::<MudConfig>("[server]\nbogus = 1").is_err());
+    }
+
+    #[test]
+    fn zerg_reads_its_secrets_from_the_environment_only() {
+        let cfg: MudConfig = toml::from_str(
+            "[minds]\nturing = \"zerg\"\n[zerg]\nurl = \"https://zerg.example\"\napp = \"crypt\"\nentities = [\"torin\"]\n",
+        )
+        .unwrap();
+        assert_eq!(cfg.minds.turing, Runtime::Zerg);
+        let env = |k: &str| (k == "ZERG_APP_TOKEN").then(|| " zapp.crypt.s ".to_owned());
+        let app = cfg.zerg.app_in(&env).unwrap();
+        assert_eq!(
+            (app.url.as_str(), app.app.as_str()),
+            ("https://zerg.example", "crypt")
+        );
+        assert_eq!(app.token, "zapp.crypt.s");
+        let e = cfg.zerg.upstream_token_in(&env).unwrap_err().to_string();
+        assert!(e.contains("MUD_ZERG_UPSTREAM_TOKEN"), "{e}");
+        let blank = |_: &str| Some("  ".to_owned());
+        assert!(cfg.zerg.app_in(&blank).is_err(), "a blank token is unset");
+        let mut bad = cfg.zerg;
+        bad.app = "Crypt_1".into();
+        assert!(
+            bad.app_in(&env)
+                .unwrap_err()
+                .to_string()
+                .contains("[zerg] app")
+        );
+        bad.app = "crypt".into();
+        bad.url = Some("ftp://zerg.example".into());
+        assert!(
+            bad.app_in(&env)
+                .unwrap_err()
+                .to_string()
+                .contains("[zerg] url")
+        );
+        assert!(
+            toml::from_str::<MudConfig>("[zerg]\ntoken = \"x\"").is_err(),
+            "no token key"
+        );
     }
 
     #[test]

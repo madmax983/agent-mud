@@ -24,7 +24,8 @@
 //! `overlay_rollback`: the MUD never approves a tool call for an agent,
 //! and a rollback is the human's veto on lg's own pages, never the MUD's.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
@@ -34,6 +35,7 @@ use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::UnixStream;
 
 use super::LG_MAX_LINE_BYTES;
+use crate::zerg::{ZergClient, ZergError};
 
 /// How long a read beside lg's job loop may take.
 pub const READ_TIMEOUT: Duration = Duration::from_secs(10);
@@ -436,16 +438,65 @@ async fn exchange(socket: &Path, line: &str) -> Result<OwnerResponse, OwnerError
         }
         let v: Value =
             serde_json::from_str(buf.trim()).map_err(|e| OwnerError::Malformed(e.to_string()))?;
-        let kind = v["kind"].as_str().unwrap_or_default().to_owned();
         // A streamed piece is a preview; the response line comes after.
-        if matches!(kind.as_str(), "delta" | "restart") {
+        if matches!(v["kind"].as_str(), Some("delta" | "restart")) {
             continue;
         }
-        return match serde_json::from_value(v) {
-            Ok(OwnerResponse::Other) => Err(OwnerError::Malformed(format!("kind {kind:?}"))),
-            Ok(r) => Ok(r),
-            Err(e) => Err(OwnerError::Malformed(format!("{kind}: {e}"))),
-        };
+        return answer(v);
+    }
+}
+
+/// The response of one answer line.
+fn answer(v: Value) -> Result<OwnerResponse, OwnerError> {
+    let kind = v["kind"].as_str().unwrap_or_default().to_owned();
+    match serde_json::from_value(v) {
+        Ok(OwnerResponse::Other) => Err(OwnerError::Malformed(format!("kind {kind:?}"))),
+        Ok(r) => Ok(r),
+        Err(e) => Err(OwnerError::Malformed(format!("{kind}: {e}"))),
+    }
+}
+
+/// Where the owner requests of one daemon go: its socket on this host, or
+/// zerg's relay to an agent it hosts (ADR 0023).
+#[derive(Debug, Clone)]
+pub enum LgLink {
+    /// A local `lg serve`.
+    Socket(PathBuf),
+    /// An agent on zerg.
+    Zerg {
+        /// The app's client.
+        client: Arc<ZergClient>,
+        /// The agent name.
+        agent: String,
+    },
+}
+
+impl LgLink {
+    /// Sends `req` and reads its answer, as [`request`] does.
+    ///
+    /// # Errors
+    /// As [`request`]. A zerg that cannot reach the agent is
+    /// [`OwnerError::Io`], as a closed socket is.
+    pub async fn request(
+        &self,
+        req: &OwnerRequest,
+        timeout: Duration,
+    ) -> Result<OwnerResponse, OwnerError> {
+        match self {
+            Self::Socket(socket) => request(socket, req, timeout).await,
+            Self::Zerg { client, agent } => {
+                let v =
+                    serde_json::to_value(req).map_err(|e| OwnerError::Malformed(e.to_string()))?;
+                let a = client
+                    .owner(agent, &v, timeout)
+                    .await
+                    .map_err(|e| match e {
+                        ZergError::Malformed(m) => OwnerError::Malformed(m),
+                        other => OwnerError::Io(other.to_string()),
+                    })?;
+                answer(a)
+            }
+        }
     }
 }
 

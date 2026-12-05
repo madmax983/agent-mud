@@ -279,6 +279,31 @@ pub fn render_config_without(
     quiet: bool,
     lacks: &BTreeSet<Optional>,
 ) -> String {
+    toml::to_string(&render_table(cfg, p, ui_port, quiet, lacks)).unwrap_or_default()
+}
+
+/// The config of an agent that zerg hosts (ADR 0023).
+///
+/// It is [`render_config`] with no `owner`, no `[ui]`, no
+/// `[[mcp.server]]` and no `[heartbeat]`. zerg writes the owner, the pages and the gateway entries itself. The
+/// MUD reads no ledger on a Sprite, so no tick may spend unseen.
+#[must_use]
+pub fn render_hosted(cfg: &LittleguyConfig, p: &PersonaText, quiet: bool) -> String {
+    let mut root = render_table(cfg, p, 0, quiet, &BTreeSet::new());
+    for key in ["owner", "ui", "mcp", "heartbeat"] {
+        root.remove(key);
+    }
+    toml::to_string(&root).unwrap_or_default()
+}
+
+/// The table [`render_config_without`] writes.
+fn render_table(
+    cfg: &LittleguyConfig,
+    p: &PersonaText,
+    ui_port: u16,
+    quiet: bool,
+    lacks: &BTreeSet<Optional>,
+) -> toml::Table {
     let names = ToolNames::LITTLEGUY;
     // lg serves the note tools only with `tools.files` and `[memory]
     // enabled`, so the prompts name them only then.
@@ -385,7 +410,7 @@ pub fn render_config_without(
         )])
         .into(),
     );
-    toml::to_string(&root).unwrap_or_default()
+    root
 }
 
 /// Writes `text` to `path` so a reader never sees half a file: a temp file
@@ -490,39 +515,46 @@ pub async fn chat(socket: &Path, message_id: &str, text: &str) -> Result<MindRep
         if matches!(v["kind"].as_str(), Some("delta" | "restart")) {
             continue;
         }
-        let r: Response =
-            serde_json::from_value(v).map_err(|e| MindError::Failed(e.to_string()))?;
-        return match r {
-            Response::Reply { text, usage } => {
-                let u = usage.unwrap_or_default();
-                Ok(MindReply {
-                    text: Some(text),
-                    usage: Usage {
-                        calls: u.calls,
-                        input_tokens: u.input_tokens,
-                        output_tokens: u.output_tokens,
-                        cost_usd_micros: u.cost_usd_micros,
-                    },
-                    commands: 0,
-                    unanswered: false,
-                })
-            }
-            Response::Duplicate { last_answer } => Ok(MindReply {
-                text: last_answer,
-                ..MindReply::default()
-            }),
-            Response::NoAnswer { reason } => Ok(MindReply {
-                text: Some(format!("no answer: {reason}")),
-                unanswered: true,
-                ..MindReply::default()
-            }),
-            Response::Waiting { approval } | Response::Busy { approval } => {
-                Err(MindError::Failed(format!(
-                    "a tool call waits for approval {approval}; check the [flow] labels of the mud MCP server"
-                )))
-            }
-            Response::Other => Err(MindError::Failed("unexpected answer from lg serve".into())),
-        };
+        return chat_answer(v);
+    }
+}
+
+/// The reply of a `chat` answer line, from a socket or a zerg relay.
+///
+/// # Errors
+/// The answer is a wait for an approval, or not a reply.
+pub(crate) fn chat_answer(v: Value) -> Result<MindReply, MindError> {
+    let r: Response = serde_json::from_value(v).map_err(|e| MindError::Failed(e.to_string()))?;
+    match r {
+        Response::Reply { text, usage } => {
+            let u = usage.unwrap_or_default();
+            Ok(MindReply {
+                text: Some(text),
+                usage: Usage {
+                    calls: u.calls,
+                    input_tokens: u.input_tokens,
+                    output_tokens: u.output_tokens,
+                    cost_usd_micros: u.cost_usd_micros,
+                },
+                commands: 0,
+                unanswered: false,
+            })
+        }
+        Response::Duplicate { last_answer } => Ok(MindReply {
+            text: last_answer,
+            ..MindReply::default()
+        }),
+        Response::NoAnswer { reason } => Ok(MindReply {
+            text: Some(format!("no answer: {reason}")),
+            unanswered: true,
+            ..MindReply::default()
+        }),
+        Response::Waiting { approval } | Response::Busy { approval } => {
+            Err(MindError::Failed(format!(
+                "a tool call waits for approval {approval}; check the [flow] labels of the mud MCP server"
+            )))
+        }
+        Response::Other => Err(MindError::Failed("unexpected answer from lg serve".into())),
     }
 }
 

@@ -352,6 +352,7 @@ per tier:
 | `littleguy` | one `lg serve` per entity, playing over `/mcp` | an `lg` binary and its model key |
 | `harvest` | a durable autumn-harvest agent in process | `[models.<alias>]` and its key |
 | `plugin-agent` | an autumn-plugin-agent loop (ambient NPCs) | `[models.<alias>]` and its key |
+| `zerg` | one `lg serve` per entity on a zerg Sprite | `[zerg]` and two variables ([Minds on zerg](#minds-on-zerg)) |
 
 With littleguy, install `lg` first: [Install littleguy](#install-littleguy)
 gives the commit, the features and the `[littleguy] bin` to set, and
@@ -377,6 +378,35 @@ The supervisor writes each entity's `lg.toml` under `data/agents/<id>/`, starts
 `lg serve` with its own database and socket, and hands it a bearer token for
 `/mcp` in an environment variable. Any other MCP client can play a character
 the same way: point it at `http://<host>/mcp` with that character's token.
+
+### Minds on zerg
+
+[zerg](https://github.com/wheelhorsedev/zerg) runs littleguy agents on
+Sprites (ADR 0023). The MUD is a zerg app: register one in zerg, then set
+`[zerg]`:
+
+```toml
+[zerg]
+url = "https://zerg.example"
+app = "crypt"
+entities = ["torin"]    # or set a tier to "zerg" under [minds]
+```
+
+Export two variables. The MUD reads both from the environment only:
+
+- `ZERG_APP_TOKEN`: the app token zerg gave (`zapp.<app>.<mac>`).
+- `MUD_ZERG_UPSTREAM_TOKEN`: the bearer that zerg's gateway sends to this
+  MUD's `/mcp`. Register the MUD in zerg as two upstreams with
+  `--forward-agent`, toolsets `world` and `mud`, with this bearer.
+
+zerg hosts each entity as the agent `<app>-<entity>`, such as
+`crypt-torin`. At the first wake the MUD puts the agent's `lg.toml`
+(no heartbeat, no MCP servers: zerg's base config adds its gateway) and
+waits while zerg brings the Sprite up. Each wake is a `chat` through
+zerg's owner relay, and the reply carries its own spend. The Steward reads
+and writes the agent through the same relay. A hosted mind and a local one
+play side by side in one world. A destroy is only a request: it waits for
+the owner's approval in zerg.
 
 ## How it fits together
 

@@ -279,6 +279,7 @@ pub async fn build(cfg: &MudConfig) -> anyhow::Result<Built> {
             .map(|host| minds::MindScripts { host, game: &game }),
     )?;
     let sup_cfg = supervisor_config(cfg, &pack)?;
+    let daemons = minds.daemons();
     // Then the supervisor restores the rows (bookings, the macro schedule,
     // rule counters, plans to resume) and derives the router.
     let sup = Supervisor::open(
@@ -289,7 +290,7 @@ pub async fn build(cfg: &MudConfig) -> anyhow::Result<Built> {
         sup_cfg,
         restored,
     );
-    let steward = steward(cfg, &sup, &minds.littleguy, steward_rows, game.boot())?;
+    let steward = steward(cfg, &sup, daemons, steward_rows, game.boot())?;
     let (admin_token, admin_token_generated) =
         admin_token(std::env::var(&cfg.server.admin_token_env).ok())?;
     let accounts = Arc::new(open_accounts(cfg, &game).await?);
@@ -344,13 +345,13 @@ fn supervisor_config(cfg: &MudConfig, pack: &WorldPack) -> anyhow::Result<Superv
     })
 }
 
-/// The Steward over the littleguy minds, when `[littleguy.steward]` is on
-/// and an agent runs on littleguy; it restores `rows`. With no agent on
-/// littleguy it is idle and says so once.
+/// The Steward over the lg daemons, local and zerg-hosted, when
+/// `[littleguy.steward]` is on and an agent runs on lg; it restores
+/// `rows`. With no agent on lg it is idle and says so once.
 pub(crate) fn steward(
     cfg: &MudConfig,
     sup: &Arc<Supervisor>,
-    littleguy: &[Arc<LittleguyMind>],
+    daemons: Vec<Arc<dyn OwnedDaemons>>,
     rows: BTreeMap<EntityId, mud_world::side::StewardStored>,
     boot: u64,
 ) -> anyhow::Result<Option<Arc<Steward>>> {
@@ -358,14 +359,10 @@ pub(crate) fn steward(
     if !s.enabled {
         return Ok(None);
     }
-    if littleguy.is_empty() {
+    if daemons.is_empty() {
         tracing::info!("the Steward is idle: no agent runs on littleguy");
         return Ok(None);
     }
-    let daemons = littleguy
-        .iter()
-        .map(|m| Arc::clone(m) as Arc<dyn OwnedDaemons>)
-        .collect();
     // The refine mode is `[littleguy] refine`, which also writes lg's
     // `[refine]`; the Steward gets a copy.
     let steward_cfg = mud_supervisor::steward::StewardConfig {

@@ -39,6 +39,7 @@ retention_batch = 5000           # events per transaction
 #   harvest      a durable autumn-harvest agent in process (uses [models])
 #   littleguy    one `lg serve` per entity (uses [littleguy])
 #   plugin-agent an autumn-plugin-agent loop (ambient only; uses [models])
+#   zerg         one `lg serve` per entity on a zerg Sprite (uses [zerg])
 [minds]
 persistent = "littleguy"         # named NPCs with memory and goals
 turing = "littleguy"             # the hidden agent PC
@@ -282,3 +283,14 @@ free = 60                        # failures that never delay
 base_ms = 1000                   # the first delay, in ms
 max_ms = 60000                   # the longest delay, in ms (at most a day)
 forget_ms = 600000               # a quiet spell this long forgets every failure, in ms
+
+# zerg hosts minds on Sprites (ADR 0023, README.md#minds-on-zerg). The MUD
+# is a zerg app: it puts each agent's lg config, wakes it through zerg's
+# owner relay, and files a destroy that waits for the owner. zerg's
+# gateway calls /mcp with its upstream bearer and names the agent.
+[zerg]
+# url = "https://zerg.example"   # zerg's public URL; unset: no zerg
+app = ""                         # the app name zerg registered; agents are <app>-<entity>
+token_env = "ZERG_APP_TOKEN"     # the variable that holds the app token
+upstream_token_env = "MUD_ZERG_UPSTREAM_TOKEN" # the variable that holds the gateway's bearer
+entities = []                    # entities zerg hosts, whatever their tier's runtime

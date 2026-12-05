@@ -146,6 +146,9 @@ where
         .route_layer(middleware::from_fn_with_state(tokens, authenticate))
 }
 
+/// The header in which zerg's gateway names the calling agent (ADR 0023).
+pub const ZERG_AGENT: &str = "x-zerg-agent";
+
 /// The token of an `Authorization` header value, `Bearer <token>`.
 fn bearer(value: &str) -> Option<&str> {
     let (scheme, token) = value.split_once(' ')?;
@@ -160,17 +163,32 @@ async fn authenticate(
     mut request: Request,
     next: Next,
 ) -> Response {
-    let caller = request
-        .headers()
+    let headers = request.headers();
+    let presented = headers
         .get(header::AUTHORIZATION)
         .and_then(|v| v.to_str().ok())
-        .and_then(bearer)
-        .and_then(|token| {
-            tokens.resolve(token).map(|entity| Caller {
-                entity,
-                token: Arc::from(token),
-            })
-        });
+        .and_then(bearer);
+    // zerg's gateway names the agent it authenticated (ADR 0023). The
+    // header counts only with zerg's own upstream bearer.
+    let agent = headers.get(ZERG_AGENT).and_then(|v| v.to_str().ok());
+    let caller = presented.and_then(|token| {
+        agent.map_or_else(
+            || {
+                tokens.resolve(token).map(|entity| Caller {
+                    entity,
+                    token: Arc::from(token),
+                })
+            },
+            |agent| {
+                tokens
+                    .resolve_forwarded(token, agent)
+                    .map(|(token, entity)| Caller {
+                        entity,
+                        token: Arc::from(token.as_str()),
+                    })
+            },
+        )
+    });
     let Some(caller) = caller else {
         let mut response = StatusCode::UNAUTHORIZED.into_response();
         response
