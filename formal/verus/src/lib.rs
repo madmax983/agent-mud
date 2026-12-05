@@ -21,6 +21,7 @@ pub mod persist;
 pub mod recovery;
 pub mod replay;
 pub mod rewards;
+pub mod scene;
 pub mod schedule;
 pub mod side;
 pub mod steward;

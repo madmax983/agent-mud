@@ -12,7 +12,9 @@
 //! | `MacroTick` | the slow timer, unless another player acted in the room within `macro_defer_ms` | none |
 //!
 //! It also runs the per-room anti-chatter counter, the budget breakers,
-//! the Turing attention filter and distracted spells.
+//! the Turing attention filter, distracted spells, and the scene director
+//! (ADR 0022, `scenes`): with a player and two or more NPC minds in a
+//! room, one NPC wakes at a time.
 //!
 //! A wake waits while its entity cannot act (it is unconscious or dead):
 //! [`Router::due_where`] holds it ([`crate::admit::wake_admit`]), and what
@@ -73,6 +75,9 @@ pub struct RouterConfig {
     /// entity were alone.
     #[serde(default = "default_macro_defer_ms")]
     pub macro_defer_ms: u64,
+    /// The scene director (ADR 0022).
+    #[serde(default)]
+    pub scene: crate::scene::SceneConfig,
 }
 
 /// The default of [`RouterConfig::macro_defer_ms`]: 10 minutes.
@@ -91,6 +96,7 @@ impl Default for RouterConfig {
             max_agent_only_turns: MAX_AGENT_ONLY_TURNS,
             seed: 0x006d_7564,
             macro_defer_ms: default_macro_defer_ms(),
+            scene: crate::scene::SceneConfig::default(),
         }
     }
 }
@@ -154,6 +160,15 @@ pub enum RouteNote {
         seq: Seq,
         /// When it is due.
         due_ms: u64,
+    },
+    /// A wake waits in a scene for its entity's turn (ADR 0022).
+    Held {
+        /// Who.
+        entity: EntityId,
+        /// The event.
+        seq: Seq,
+        /// Why.
+        why: String,
     },
     /// A wake was dropped.
     Dropped {
@@ -247,6 +262,8 @@ pub struct Router {
     /// The room resets that retried macro ticks owe, paid at the entity's
     /// first act.
     owed_resets: BTreeMap<EntityId, OwedReset>,
+    /// The open scenes, by room (ADR 0022).
+    scenes: BTreeMap<RoomId, crate::scene::Scene>,
 }
 
 /// Where the chatter counter reads whether a player saw an agent's event.
@@ -672,6 +689,10 @@ impl Router {
             ev.narrative
         );
         let mut notes = Vec::new();
+        if replay.is_none() {
+            notes.extend(self.scene_open(ev, world));
+            self.scene_named(ev, world);
+        }
         for r in &ev.recipients {
             if ev.is_by(r) {
                 continue;
@@ -706,6 +727,12 @@ impl Router {
             // human or a macro-tick does.
             if actor_is_agent && !allow_cross {
                 notes.push(drop("anti-chatter: agent-only turns exhausted"));
+                continue;
+            }
+            // A scene holds the wake for the entity's turn (ADR 0022). It
+            // acts only after the anti-chatter rule, and never adds a wake.
+            if let Some(note) = self.scene_hold(ev, r) {
+                notes.push(note);
                 continue;
             }
             let state = rt.get(r).cloned().unwrap_or_default();
@@ -1018,6 +1045,7 @@ impl Router {
         for e in ready {
             if let Some(p) = self.pending.remove(&e) {
                 self.busy.insert(e.clone());
+                self.scene_taken(&e);
                 out.push(Wake {
                     entity: e,
                     priority: p.priority,
@@ -1069,12 +1097,14 @@ impl Router {
                 None => {}
             }
         }
+        self.scene_finished(entity, seen);
         self.finish(entity, now);
     }
 
     /// Marks a wake finished; its cooldown starts now. A non-urgent wake
     /// queued meanwhile waits out that cooldown (and any distracted spell).
     pub fn finish(&mut self, entity: &EntityId, now: u64) {
+        self.scene_finished(entity, Seq(0));
         self.busy.remove(entity);
         self.last_wake_end.insert(entity.clone(), now);
         if let Some(p) = self.pending.get_mut(entity)
@@ -1096,5 +1126,10 @@ impl Router {
     }
 }
 
+mod scenes;
+pub use scenes::SCENE_TURN;
+
+#[cfg(test)]
+mod scene_tests;
 #[cfg(test)]
 mod tests;

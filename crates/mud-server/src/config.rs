@@ -972,6 +972,8 @@ pub struct SupervisorSection {
     /// A macro tick missed while the server was down fires once, within
     /// this many ms of boot (0 to 1 hour).
     pub catchup_spread_ms: u64,
+    /// The scene director (ADR 0022): `[supervisor.scene]`.
+    pub scene: mud_supervisor::scene::SceneConfig,
 }
 
 impl Default for SupervisorSection {
@@ -990,6 +992,7 @@ impl Default for SupervisorSection {
             replay_max_age_ms: d.replay_max_age_ms,
             booking_max_late_ms: d.booking_max_late_ms,
             catchup_spread_ms: d.catchup_spread_ms,
+            scene: d.router.scene,
         }
     }
 }
@@ -1020,6 +1023,16 @@ impl SupervisorSection {
             self.macro_defer_ms <= 86_400_000,
             "[supervisor] macro_defer_ms must be 0 to 86400000, not {}",
             self.macro_defer_ms
+        );
+        ensure!(
+            (1..=64).contains(&self.scene.max_turns),
+            "[supervisor.scene] max_turns must be 1 to 64, not {}",
+            self.scene.max_turns
+        );
+        ensure!(
+            (1_000..=3_600_000).contains(&self.scene.turn_timeout_ms),
+            "[supervisor.scene] turn_timeout_ms must be 1000 to 3600000, not {}",
+            self.scene.turn_timeout_ms
         );
         let t = &self.wake_timeout_ms_by_tier;
         for (key, ms) in [
@@ -1732,6 +1745,30 @@ mod tests {
         // An old mud.toml without the key keeps working, at the default.
         let old: MudConfig = toml::from_str("[supervisor]\nmacro_tick_scale = 1.0\n").unwrap();
         assert_eq!(old.supervisor.macro_defer_ms, 600_000);
+    }
+
+    #[test]
+    fn the_scene_director_parses_defaults_and_is_checked() {
+        let ex: MudConfig = toml::from_str(include_str!("../../../mud.toml.example")).unwrap();
+        let d = SupervisorSection::default();
+        assert_eq!(ex.supervisor.scene, d.scene);
+        assert!(d.scene.enabled);
+        assert_eq!((d.scene.max_turns, d.scene.token_budget), (6, 0));
+        // An old mud.toml without the section keeps working.
+        let old: MudConfig = toml::from_str("[supervisor]\nstep_ms = 250\n").unwrap();
+        assert_eq!(old.supervisor.scene, d.scene);
+        let off: MudConfig =
+            toml::from_str("[supervisor.scene]\nenabled = false\nmax_turns = 3\n").unwrap();
+        assert!(!off.supervisor.scene.enabled);
+        assert!(toml::from_str::<MudConfig>("[supervisor.scene]\nturns = 3").is_err());
+        let bad = |edit: &dyn Fn(&mut SupervisorSection)| {
+            let mut s = SupervisorSection::default();
+            edit(&mut s);
+            s.check_restart().unwrap_err().to_string()
+        };
+        assert!(bad(&|s| s.scene.max_turns = 0).contains("max_turns"));
+        assert!(bad(&|s| s.scene.max_turns = 65).contains("max_turns"));
+        assert!(bad(&|s| s.scene.turn_timeout_ms = 999).contains("turn_timeout_ms"));
     }
 
     #[test]
