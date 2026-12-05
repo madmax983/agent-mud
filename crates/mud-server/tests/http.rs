@@ -1430,3 +1430,67 @@ async fn the_autonomy_panel_shows_free_text_lines_escaped() {
     );
     assert!(!html.contains("<i>trades"));
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_autonomy_panel_shows_card_revisions_escaped_with_a_rollback() {
+    let (addr, built) = boot().await;
+    let token = built.mud.admin_token.clone();
+    let torin = mud_world::EntityId::from("torin");
+    let line = |id, list: &str, drop: &[&str], add: &[&str]| mud_supervisor::steward::CardLine {
+        id,
+        list: list.into(),
+        drop: drop.iter().map(|s| (*s).to_owned()).collect(),
+        add: add.iter().map(|s| (*s).to_owned()).collect(),
+    };
+    built.mud.sup.set_autonomy(
+        &torin,
+        mud_supervisor::steward::AutonomyView {
+            card: Some(mud_supervisor::steward::CardView {
+                accepted: vec![line(1, "fears", &["the dark"], &["<b>debt</b>"])],
+                pending: vec![line(2, "wants", &[], &["<script>x</script>"])],
+            }),
+            ..Default::default()
+        },
+    );
+    let html = http()
+        .get(format!("http://{addr}/observer/entities?token={token}"))
+        .send()
+        .await
+        .unwrap()
+        .text()
+        .await
+        .unwrap();
+    assert!(
+        html.contains("card #1 fears: - the dark + &lt;b&gt;debt&lt;/b&gt;"),
+        "{html}"
+    );
+    assert!(
+        html.contains("card proposed #2 wants: + &lt;script&gt;x&lt;/script&gt;"),
+        "{html}"
+    );
+    assert!(!html.contains("<b>debt") && !html.contains("<script>x"));
+    assert!(
+        html.contains(&format!("/observer/card/torin/rollback?token={token}")),
+        "the rollback button shows beside accepted revisions"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_card_rollback_needs_the_token_and_a_steward() {
+    let (addr, built) = boot().await;
+    let token = built.mud.admin_token.clone();
+    let denied = http()
+        .post(format!("http://{addr}/observer/card/torin/rollback"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(denied.status(), 401);
+    let none = http()
+        .post(format!(
+            "http://{addr}/observer/card/torin/rollback?token={token}"
+        ))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(none.status(), 404, "this server keeps no steward");
+}

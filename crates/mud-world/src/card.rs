@@ -8,8 +8,9 @@
 //!
 //! A card in a pack does not change while the world runs. Each mind gets it
 //! in the persona part of its system prompt, so the card anchors the
-//! character against drift. A mind may later revise its own card only
-//! through the Steward (see the roadmap).
+//! character against drift. A mind revises its own card only through the
+//! Steward (ADR 0019): each accepted [`CardEdit`] applies over the pack's
+//! card, in order, and the persona prompt is rendered again.
 //! A card can be used in several worlds, but each mind built from it lives
 //! in one world only.
 
@@ -148,6 +149,177 @@ impl CardDef {
             }
         }
         problems
+    }
+}
+
+/// A list of a card that a mind may revise (ADR 0019). Relationships are
+/// not one: they name the cast, which only a pack's author changes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CardList {
+    /// [`CardDef::voice`].
+    Voice,
+    /// [`CardDef::wants`].
+    Wants,
+    /// [`CardDef::fears`].
+    Fears,
+    /// [`CardDef::secrets`].
+    Secrets,
+    /// [`CardDef::memories`].
+    Memories,
+}
+
+impl CardList {
+    /// Every list a mind may revise, in card order.
+    pub const ALL: [Self; 5] = [
+        Self::Voice,
+        Self::Wants,
+        Self::Fears,
+        Self::Secrets,
+        Self::Memories,
+    ];
+
+    /// Its name in `cast.toml`.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Voice => "voice",
+            Self::Wants => "wants",
+            Self::Fears => "fears",
+            Self::Secrets => "secrets",
+            Self::Memories => "memories",
+        }
+    }
+}
+
+/// One revision of one card list: lines to drop, then lines to add.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct CardEdit {
+    /// The list it revises.
+    pub list: CardList,
+    /// Lines to add at the end of the list.
+    #[serde(default)]
+    pub add: Vec<String>,
+    /// Lines to drop: each must be a line of the list, word for word.
+    #[serde(default)]
+    pub drop: Vec<String>,
+}
+
+/// Why a [`CardEdit`] does not apply.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum CardEditError {
+    /// It adds and drops nothing.
+    #[error("the revision changes nothing")]
+    Empty,
+    /// A line to drop is not in the list.
+    #[error("the list has no line {0:?}")]
+    NotThere(String),
+    /// A line to add is already in the list.
+    #[error("the list already has the line {0:?}")]
+    AlreadyThere(String),
+    /// The revised list would break the bounds of ADR 0018.
+    #[error("{0}")]
+    Bounds(String),
+}
+
+impl CardDef {
+    /// The lines of `list`.
+    #[must_use]
+    pub fn list(&self, list: CardList) -> &[String] {
+        match list {
+            CardList::Voice => &self.voice,
+            CardList::Wants => &self.wants,
+            CardList::Fears => &self.fears,
+            CardList::Secrets => &self.secrets,
+            CardList::Memories => &self.memories,
+        }
+    }
+
+    const fn list_mut(&mut self, list: CardList) -> &mut Vec<String> {
+        match list {
+            CardList::Voice => &mut self.voice,
+            CardList::Wants => &mut self.wants,
+            CardList::Fears => &mut self.fears,
+            CardList::Secrets => &mut self.secrets,
+            CardList::Memories => &mut self.memories,
+        }
+    }
+
+    /// Applies `edit`: drops its lines, then adds its lines. On an error
+    /// the card is left as it was.
+    ///
+    /// # Errors
+    /// The edit changes nothing, drops a line the list lacks, adds a line
+    /// the list has, or breaks the bounds.
+    pub fn apply(&mut self, edit: &CardEdit) -> Result<(), CardEditError> {
+        let list = edit.list;
+        if edit.add.is_empty() && edit.drop.is_empty() {
+            return Err(CardEditError::Empty);
+        }
+        let mut lines = self.list(list).to_vec();
+        for d in &edit.drop {
+            let at = lines
+                .iter()
+                .position(|l| l == d)
+                .ok_or_else(|| CardEditError::NotThere(d.clone()))?;
+            lines.remove(at);
+        }
+        for a in &edit.add {
+            if lines.contains(a) {
+                return Err(CardEditError::AlreadyThere(a.clone()));
+            }
+            lines.push(a.clone());
+        }
+        let probe = Self {
+            voice: if list == CardList::Voice {
+                lines.clone()
+            } else {
+                Vec::new()
+            },
+            wants: if list == CardList::Wants {
+                lines.clone()
+            } else {
+                Vec::new()
+            },
+            fears: if list == CardList::Fears {
+                lines.clone()
+            } else {
+                Vec::new()
+            },
+            secrets: if list == CardList::Secrets {
+                lines.clone()
+            } else {
+                Vec::new()
+            },
+            memories: if list == CardList::Memories {
+                lines.clone()
+            } else {
+                Vec::new()
+            },
+            relationships: Vec::new(),
+        };
+        if let Some(p) = probe
+            .problems(&EntityId::from("card"), |_| true)
+            .into_iter()
+            .next()
+        {
+            return Err(CardEditError::Bounds(p));
+        }
+        *self.list_mut(list) = lines;
+        Ok(())
+    }
+
+    /// The card with each of `edits` applied in order. An edit that no
+    /// longer applies (the pack's author changed the card since) is
+    /// skipped.
+    #[must_use]
+    pub fn revised(&self, edits: &[CardEdit]) -> Self {
+        let mut card = self.clone();
+        for e in edits {
+            let _ = card.apply(e);
+        }
+        card
     }
 }
 

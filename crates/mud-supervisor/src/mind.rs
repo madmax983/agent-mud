@@ -744,6 +744,9 @@ pub struct ToolNames {
     pub wake_me: &'static str,
     /// `mud_cancel_wake`.
     pub cancel_wake: &'static str,
+    /// `mud_revise_card` (ADR 0019). Only a littleguy mind that the
+    /// Steward keeps may use it; the server answers others `no_card`.
+    pub revise_card: &'static str,
 }
 
 impl ToolNames {
@@ -755,6 +758,7 @@ impl ToolNames {
         command: "mud_command",
         wake_me: "mud_wake_me",
         cancel_wake: "mud_cancel_wake",
+        revise_card: "mud_revise_card",
     };
 
     /// The names a littleguy daemon shows its model.
@@ -765,11 +769,13 @@ impl ToolNames {
         command: "mud__mud_command",
         wake_me: "world__mud_wake_me",
         cancel_wake: "world__mud_cancel_wake",
+        revise_card: "world__mud_revise_card",
     };
 
-    /// All six, in the order of [`tool_specs`] then [`wake_tool_specs`].
+    /// All seven, in the order of [`tool_specs`] then [`wake_tool_specs`],
+    /// then `mud_revise_card`.
     #[must_use]
-    pub const fn all(&self) -> [&'static str; 6] {
+    pub const fn all(&self) -> [&'static str; 7] {
         [
             self.look,
             self.sheet,
@@ -777,6 +783,7 @@ impl ToolNames {
             self.command,
             self.wake_me,
             self.cancel_wake,
+            self.revise_card,
         ]
     }
 }
@@ -857,12 +864,16 @@ pub fn littleguy_habits(names: ToolNames, notes: bool) -> String {
          - {wake_me} books a wake; it is the only way to act in the world later. \
            {cancel_wake} cancels one you no longer need.\n\
          - {events} shows what you perceived since you last read it.\n\
+         - When play has truly changed who you are, {revise_card} asks to change one \
+           list of your own card. It changes nothing at once: the Steward decides, later. \
+           Use it rarely.\n\
          {note_habit}\
          - In a quiet moment nobody is talking to you: you may read with {look} and {sheet}, \
            book a wake, and keep {keep}, but {command} is refused.",
         persistent_habits(names),
         wake_me = names.wake_me,
         cancel_wake = names.cancel_wake,
+        revise_card = names.revise_card,
         events = names.events,
         look = names.look,
         sheet = names.sheet,
@@ -1187,7 +1198,7 @@ mod tests {
             bare.contains("calling mud_command") && !bare.contains("__"),
             "{bare}"
         );
-        assert_eq!(ToolNames::BARE.all().map(|n| format!("x__{n}")).len(), 6);
+        assert_eq!(ToolNames::BARE.all().map(|n| format!("x__{n}")).len(), 7);
         for (bare, lg) in ToolNames::BARE.all().iter().zip(lg.all()) {
             assert!(lg.ends_with(&format!("__{bare}")), "{lg}");
         }

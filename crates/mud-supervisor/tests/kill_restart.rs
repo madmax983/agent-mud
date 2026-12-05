@@ -432,6 +432,14 @@ impl OwnedDaemons for KillDaemons {
     fn is_quiet(&self, _: &EntityId) -> bool {
         false
     }
+
+    fn set_persona<'a>(
+        &'a self,
+        _: &'a EntityId,
+        _: String,
+    ) -> mud_supervisor::mind::BoxFuture<'a, Result<(), mud_supervisor::mind::MindError>> {
+        Box::pin(std::future::ready(Ok(())))
+    }
 }
 
 /// A council that accepts every goal.

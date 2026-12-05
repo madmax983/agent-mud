@@ -124,6 +124,20 @@ mod http {
         fn cancel_wake(&self, _: &EntityId, id: u64) -> Value {
             json!({ "ok": id == 1 })
         }
+
+        fn revise_card(
+            &self,
+            entity: &EntityId,
+            edit: &mud_world::card::CardEdit,
+            reason: &str,
+        ) -> Value {
+            self.0.lock().unwrap().push((
+                entity.clone(),
+                u32::try_from(edit.add.len()).unwrap(),
+                format!("{}: {reason}", edit.list.name()),
+            ));
+            json!({ "ok": true, "queued": 1 })
+        }
     }
 
     #[tokio::test]
@@ -166,6 +180,28 @@ mod http {
         );
         let missing = call_raw(&client, "mud_cancel_wake", json!({ "id": 9 })).await;
         assert_eq!(missing.is_error, Some(true));
+        let queued = call(
+            &client,
+            "mud_revise_card",
+            json!({ "list": "fears", "add": ["the grate"], "reason": "the rats" }),
+        )
+        .await;
+        assert_eq!(queued["queued"], 1);
+        assert_eq!(
+            recorder.0.lock().unwrap().last().cloned(),
+            Some((EntityId::from("torin"), 1, "fears: the rats".to_owned())),
+            "a revision is the caller's own too"
+        );
+        let Value::Object(args) = json!({ "list": "relationships", "reason": "x" }) else {
+            unreachable!()
+        };
+        let bad = client
+            .call_tool(CallToolRequestParams::new("mud_revise_card").with_arguments(args))
+            .await;
+        assert!(
+            bad.is_err(),
+            "relationships are not a list a mind revises: {bad:?}"
+        );
         client.cancel().await.unwrap();
         task.abort();
     }

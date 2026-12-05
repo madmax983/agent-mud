@@ -76,7 +76,8 @@ impl CommandGate for TypingGate {
 /// The MCP wake booker: the supervisor's wake book, on the game clock.
 ///
 /// `mud_wake_me` books in [`mud_supervisor::wakes::WakeBook`] as
-/// in-process minds do. Only a Persistent or Turing entity with a mind may
+/// in-process minds do, and `mud_revise_card` queues on the supervisor's
+/// card desk for the Steward (ADR 0019). Only a Persistent or Turing entity with a mind may
 /// book ([`Supervisor::can_book`]); any other token is answered
 /// `no_wakes`.
 #[derive(Debug, Clone)]
@@ -89,6 +90,15 @@ impl mud_mcp::WakeBooker for SupervisorWakes {
 
     fn cancel_wake(&self, entity: &EntityId, id: u64) -> serde_json::Value {
         self.0.cancel_wake(entity, id)
+    }
+
+    fn revise_card(
+        &self,
+        entity: &EntityId,
+        edit: &mud_world::card::CardEdit,
+        reason: &str,
+    ) -> serde_json::Value {
+        self.0.revise_card(entity, edit, reason)
     }
 }
 

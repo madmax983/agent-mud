@@ -1,4 +1,4 @@
-//! The MCP handler: six tools, each acting as the caller's own entity.
+//! The MCP handler: seven tools, each acting as the caller's own entity.
 
 use std::sync::Arc;
 
@@ -28,8 +28,18 @@ pub const COMMAND: &str = "mud_command";
 pub const WAKE_ME: &str = "mud_wake_me";
 /// `mud_cancel_wake`.
 pub const CANCEL_WAKE: &str = "mud_cancel_wake";
+/// `mud_revise_card` (ADR 0019).
+pub const REVISE_CARD: &str = "mud_revise_card";
 /// The tools, in the order `tools/list` gives them.
-pub const TOOLS: [&str; 6] = [LOOK, SHEET, EVENTS, COMMAND, WAKE_ME, CANCEL_WAKE];
+pub const TOOLS: [&str; 7] = [
+    LOOK,
+    SHEET,
+    EVENTS,
+    COMMAND,
+    WAKE_ME,
+    CANCEL_WAKE,
+    REVISE_CARD,
+];
 
 /// The most events one `mud_events` call returns.
 pub const MAX_EVENTS: u32 = 200;
@@ -75,6 +85,19 @@ struct WakeArgs {
 #[derive(Debug, Deserialize)]
 struct CancelArgs {
     id: u64,
+}
+
+/// The arguments of `mud_revise_card`.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ReviseArgs {
+    list: mud_world::card::CardList,
+    #[serde(default)]
+    add: Vec<String>,
+    #[serde(default)]
+    drop: Vec<String>,
+    #[serde(default)]
+    reason: String,
 }
 
 /// The MCP handler. One is made per MCP session; it holds no caller: the
@@ -179,7 +202,47 @@ fn tools() -> Vec<Tool> {
     ]
     .into_iter()
     .chain(wake_tools())
+    .chain([revise_tool()])
     .collect()
+}
+
+/// `mud_revise_card` (ADR 0019).
+fn revise_tool() -> Tool {
+    Tool::new(
+        REVISE_CARD,
+        format!(
+            "Propose a change to your own character card, when play has truly changed who \
+             you are: one list (`voice`, `wants`, `fears`, `secrets` or `memories`), lines \
+             to `drop` (each word for word as your card has it) and lines to `add`, at most 3 \
+             lines in all, and a short `reason`. It changes nothing now: the Steward weighs \
+             it later and may refuse, and a later wake tells you what it decided. Use it \
+             rarely. Only a character the Steward keeps may use it; any other is answered \
+             `no_card`. {UNTRUSTED}"
+        ),
+        object(json!({
+            "type": "object",
+            "properties": {
+                "list": {
+                    "type": "string",
+                    "enum": ["voice", "wants", "fears", "secrets", "memories"],
+                },
+                "add": {
+                    "type": "array",
+                    "items": { "type": "string", "maxLength": 600 },
+                    "maxItems": 3,
+                },
+                "drop": {
+                    "type": "array",
+                    "items": { "type": "string", "maxLength": 600 },
+                    "maxItems": 3,
+                },
+                "reason": { "type": "string", "maxLength": 400 },
+            },
+            "required": ["list", "reason"],
+            "additionalProperties": false,
+        })),
+    )
+    .with_annotations(ToolAnnotations::new().read_only(false).open_world(false))
 }
 
 /// `mud_wake_me` and `mud_cancel_wake`.
@@ -311,6 +374,19 @@ impl MudServer {
             CANCEL_WAKE => {
                 let args: CancelArgs = arguments(request)?;
                 Ok(booking(self.wakes.cancel_wake(&caller.entity, args.id)))
+            }
+            REVISE_CARD => {
+                let args: ReviseArgs = arguments(request)?;
+                let edit = mud_world::card::CardEdit {
+                    list: args.list,
+                    add: args.add,
+                    drop: args.drop,
+                };
+                Ok(booking(self.wakes.revise_card(
+                    &caller.entity,
+                    &edit,
+                    &args.reason,
+                )))
             }
             other => Err(ErrorData::invalid_params(
                 format!("no tool `{other}`"),

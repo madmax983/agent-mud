@@ -254,3 +254,80 @@ fn ids_come_from_names() {
     assert_eq!(import::id_for("  Ölaf!! 2 ").as_str(), "laf_2");
     assert_eq!(import::id_for("???").as_str(), "character");
 }
+
+// ------------------------------------------------------------ edits
+
+fn edit(list: CardList, add: &[&str], drop: &[&str]) -> CardEdit {
+    CardEdit {
+        list,
+        add: add.iter().map(|s| (*s).to_owned()).collect(),
+        drop: drop.iter().map(|s| (*s).to_owned()).collect(),
+    }
+}
+
+#[test]
+fn an_edit_drops_then_adds() {
+    let mut c = card();
+    c.apply(&edit(CardList::Fears, &["The grate."], &["Fire."]))
+        .unwrap();
+    assert_eq!(c.fears, ["The grate."]);
+    c.apply(&edit(CardList::Memories, &["A second."], &[]))
+        .unwrap();
+    assert_eq!(c.memories.len(), 2);
+    assert_eq!(c.list(CardList::Memories)[1], "A second.");
+}
+
+#[test]
+fn a_bad_edit_leaves_the_card_as_it_was() {
+    let before = card();
+    let mut c = before.clone();
+    let err = |c: &mut CardDef, e: CardEdit| c.apply(&e).unwrap_err();
+    assert_eq!(
+        err(&mut c, edit(CardList::Wants, &[], &[])),
+        CardEditError::Empty
+    );
+    assert_eq!(
+        err(&mut c, edit(CardList::Wants, &["New."], &["Not a line."])),
+        CardEditError::NotThere("Not a line.".into())
+    );
+    assert_eq!(
+        err(&mut c, edit(CardList::Fears, &["Fire."], &[])),
+        CardEditError::AlreadyThere("Fire.".into())
+    );
+    let long = "x".repeat(MAX_LINE_CHARS + 1);
+    assert!(matches!(
+        err(&mut c, edit(CardList::Voice, &[&long], &[])),
+        CardEditError::Bounds(_)
+    ));
+    let full = CardDef {
+        memories: vec!["m".into(); MAX_LINES],
+        ..CardDef::default()
+    };
+    let mut f = full.clone();
+    assert!(matches!(
+        err(&mut f, edit(CardList::Memories, &["one more"], &[])),
+        CardEditError::Bounds(_)
+    ));
+    assert_eq!(c, before);
+    assert_eq!(f, full);
+}
+
+#[test]
+fn revised_skips_an_edit_that_no_longer_applies() {
+    let edits = [
+        edit(CardList::Fears, &[], &["Gone from the pack."]),
+        edit(CardList::Wants, &["Peace."], &[]),
+    ];
+    let c = card().revised(&edits);
+    assert_eq!(c.fears, ["Fire."]);
+    assert_eq!(c.wants, ["Keep the Flagon.", "Peace."]);
+}
+
+#[test]
+fn every_list_has_its_cast_toml_name() {
+    let names: Vec<&str> = CardList::ALL.iter().map(|l| l.name()).collect();
+    assert_eq!(names, ["voice", "wants", "fears", "secrets", "memories"]);
+    let e: CardEdit = serde_json::from_str(r#"{"list":"memories","add":["x"]}"#).unwrap();
+    assert_eq!(e.list, CardList::Memories);
+    assert!(serde_json::from_str::<CardEdit>(r#"{"list":"relationships"}"#).is_err());
+}

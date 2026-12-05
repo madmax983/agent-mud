@@ -160,6 +160,10 @@ title_chars = 120                # the longest goal title, in characters
 why_chars = 800                  # the longest goal reason, in characters
 deny_phrases = []                # added to the built-in phrases, never replacing them; goals and free text
 quiet_on_hard = true             # at the hard cap: no heartbeat, no memory, no tick spend
+# Card revisions (ADR 0019): a mind asks with mud_revise_card; the guard,
+# the council and this cap decide. The observer's "roll back card" undoes them.
+card_revisions = true            # false: mud_revise_card answers no_card
+max_card_accepts_per_day = 1     # per agent per game-clock day, 0 to 24; 0 lets each ask expire
 # The next three are 1 to 86400 (a day).
 activate_wait_secs = 600         # one overlay_activate answer is awaited this long, never resent
 refine_timeout_secs = 120        # lg's proposer may run this long under a claim

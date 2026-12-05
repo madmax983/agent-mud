@@ -44,7 +44,8 @@ impl CommandGate for DirectGate {
     }
 }
 
-/// Books the wakes of `mud_wake_me` and `mud_cancel_wake`.
+/// Books the wakes of `mud_wake_me` and `mud_cancel_wake`, and passes on
+/// the card revisions of `mud_revise_card`.
 ///
 /// The supervisor owns the schedule; the MCP server only passes the
 /// caller's request on, as the caller's own entity. Each answer is the
@@ -54,6 +55,17 @@ pub trait WakeBooker: Send + Sync + 'static {
     fn wake_me(&self, entity: &EntityId, minutes: u32, note: &str) -> serde_json::Value;
     /// Cancels `entity`'s booked wake `id`.
     fn cancel_wake(&self, entity: &EntityId, id: u64) -> serde_json::Value;
+    /// Passes `entity`'s proposed revision of its own card to the
+    /// Steward (`mud_revise_card`, ADR 0019). The supervisor owns the
+    /// queue, as it owns the wake book. The default says it is off.
+    fn revise_card(
+        &self,
+        _entity: &EntityId,
+        _edit: &mud_world::card::CardEdit,
+        _reason: &str,
+    ) -> serde_json::Value {
+        serde_json::json!({ "ok": false, "error_code": "no_card", "error": "card revisions are off on this server" })
+    }
 }
 
 /// No wake booking: each call says so. For a server with no supervisor.
