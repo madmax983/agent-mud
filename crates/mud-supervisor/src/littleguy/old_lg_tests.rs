@@ -189,6 +189,7 @@ fn wake_ctx(entity: &EntityId) -> (WakeContext, MudTools) {
         now_ms: NOW,
         goals: Vec::new(),
         steward: Vec::new(),
+        lore: Vec::new(),
         booked: Vec::new(),
     };
     let tools = MudTools::new(game, typing, entity.clone());

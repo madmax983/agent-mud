@@ -1232,6 +1232,14 @@ impl Supervisor {
                 .filter(|ev| wake.seqs.contains(&ev.seq))
                 .cloned()
                 .collect();
+            // The lore its events name: the speech in them, and their
+            // narrative lines (ADR 0020).
+            let texts: Vec<&str> = events
+                .iter()
+                .flat_map(|ev| [ev.untrusted_text.as_deref(), Some(ev.narrative.as_str())])
+                .flatten()
+                .collect();
+            let lore = w.lore_for(&wake.entity, &texts);
             WakeContext {
                 entity: wake.entity.clone(),
                 name: e.map_or_else(String::new, |e| e.name.clone()),
@@ -1248,6 +1256,7 @@ impl Supervisor {
                 now_ms,
                 goals: Vec::new(),
                 steward: Vec::new(),
+                lore,
                 booked: wake.booked.clone(),
             }
         })

@@ -528,7 +528,7 @@ pub async fn reload_scripts(mud: &Mud) -> Result<ReloadOk, ReloadError> {
 pub fn check_pack(dir: &Path) -> anyhow::Result<Vec<String>> {
     let p = Arc::new(WorldPack::load(dir)?);
     let mut out = vec![format!(
-        "{}: {} rooms, {} items, {} skills, {} cast, {} shops, {} reward pool{} — ok",
+        "{}: {} rooms, {} items, {} skills, {} cast, {} shops, {} reward pool{}, {} lore — ok",
         p.world.name,
         p.rooms.len(),
         p.items.len(),
@@ -540,7 +540,8 @@ pub fn check_pack(dir: &Path) -> anyhow::Result<Vec<String>> {
             ""
         } else {
             "s"
-        }
+        },
+        p.lore.len()
     )];
     let sources = ScriptSources::read_dir(dir)?;
     let compiled = mud_script::load::compile(&sources, &p)?;

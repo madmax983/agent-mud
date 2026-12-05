@@ -1150,6 +1150,8 @@ pub struct WorldPack {
     pub player_template: PlayerTemplate,
     /// The cast.
     pub cast: BTreeMap<EntityId, CastDef>,
+    /// The lorebook (`lore.toml`, ADR 0020); empty when the pack has none.
+    pub lore: BTreeMap<crate::ids::LoreId, crate::lore::LoreDef>,
 }
 
 /// The raw text of the five pack files.
@@ -1232,13 +1234,20 @@ impl WorldPack {
             read("economy.toml")?,
             read("cast.toml")?,
         );
-        Self::from_sources(PackSources {
+        let pack = Self::from_sources(PackSources {
             world: &world,
             skills: &skills,
             items: &items,
             economy: &economy,
             cast: &cast,
-        })
+        })?;
+        // The lorebook is optional.
+        let lore = dir.join("lore.toml");
+        if lore.exists() {
+            pack.with_lore(&read("lore.toml")?)
+        } else {
+            Ok(pack)
+        }
     }
 
     /// Parses and checks a pack from text.
@@ -1265,9 +1274,40 @@ impl WorldPack {
             traits: cast.traits,
             player_template: cast.player_template,
             cast: cast.cast,
+            lore: BTreeMap::new(),
         };
         pack.validate()?;
         Ok(pack)
+    }
+
+    /// The pack with the lorebook `text` (`lore.toml`, ADR 0020): each
+    /// entry's keys in lower case, every entry checked against the pack.
+    ///
+    /// # Errors
+    /// The file does not parse, or an entry is out of bounds or names an
+    /// unknown cast member or room.
+    pub fn with_lore(mut self, text: &str) -> Result<Self, PackError> {
+        let file: crate::lore::LoreFile = parse("lore.toml", text)?;
+        let lore: BTreeMap<_, _> = file
+            .lore
+            .into_iter()
+            .map(|(id, d)| (id, d.normalized()))
+            .collect();
+        let problems: Vec<String> = lore
+            .iter()
+            .flat_map(|(id, d)| {
+                d.problems(
+                    id,
+                    |e| self.cast.contains_key(e),
+                    |r| self.rooms.contains_key(r),
+                )
+            })
+            .collect();
+        if !problems.is_empty() {
+            return Err(PackError::Invalid(problems));
+        }
+        self.lore = lore;
+        Ok(self)
     }
 
     /// The pack shipped in this repository, compiled in.
@@ -1281,7 +1321,8 @@ impl WorldPack {
             items: include_str!("../../../worlds/crypt-v01/items.toml"),
             economy: include_str!("../../../worlds/crypt-v01/economy.toml"),
             cast: include_str!("../../../worlds/crypt-v01/cast.toml"),
-        })
+        })?
+        .with_lore(include_str!("../../../worlds/crypt-v01/lore.toml"))
     }
 
     #[expect(clippy::too_many_lines, reason = "one flat list of checks reads best")]

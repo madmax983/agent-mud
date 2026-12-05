@@ -133,7 +133,12 @@ fn v2() -> serde_json::Value {
             "first_mes": "Fare's two coins.",
             "mes_example": "<START>\n{{user}}: Hello\n{{char}}: Two coins, {{user}}.\nBrann: No credit.\n{{char}}:   ",
             "tags": ["river"],
-            "character_book": { "entries": [{ "keys": ["river"], "content": "Wide." }] }
+            "character_book": { "entries": [
+                { "keys": ["River", " ford "], "content": "{{char}} knows every ford." },
+                { "keys": ["toll"], "content": "Off.", "enabled": false },
+                { "keys": ["^b.*"], "content": "Regex.", "use_regex": true },
+                { "keys": ["!!"], "content": "No word." }
+            ] }
         }
     })
 }
@@ -149,8 +154,15 @@ fn a_v2_card_maps_persona_and_voice_and_lists_what_it_drops() {
     assert_eq!(d.card.voice, ["Two coins, a stranger.", "No credit."]);
     assert_eq!(
         d.dropped,
-        ["first_mes", "tags", "character_book (1 entries)"]
+        [
+            "first_mes",
+            "tags",
+            "character_book (3 of 4 entries: disabled, regex keys or empty)"
+        ]
     );
+    assert_eq!(d.lore.len(), 1);
+    assert_eq!(d.lore[0].keys, ["river", "ford"]);
+    assert_eq!(d.lore[0].text, "Brann knows every ford.");
 }
 
 #[test]
@@ -237,7 +249,29 @@ fn a_draft_renders_as_a_cast_entry_that_parses_back() {
         text.starts_with("# A draft from a character card."),
         "{text}"
     );
-    assert!(text.contains("# Left out: first_mes, tags, character_book (1 entries)"));
+    assert!(text.contains(
+        "# Left out: first_mes, tags, character_book (3 of 4 entries: disabled, regex keys or empty)"
+    ));
+    // The lorebook is drafted for lore.toml, known only to this character.
+    assert!(
+        text.contains("\n# lore.toml: the card's lorebook"),
+        "{text}"
+    );
+    let lore = &text[text.find("[lore.").expect("a lore section")..];
+    let lore: toml::Table = toml::from_str(lore).unwrap();
+    let pack = crate::WorldPack::crypt_v01().unwrap();
+    let entry: crate::lore::LoreDef = lore["lore"]["brann_1"].clone().try_into().unwrap();
+    assert_eq!(entry.known_by, [EntityId::from("brann")]);
+    assert_eq!(entry.keys, ["river", "ford"]);
+    assert_eq!(
+        entry.problems(
+            &crate::LoreId::from("brann_1"),
+            |_| true,
+            |r| pack.rooms.contains_key(r)
+        ),
+        Vec::<String>::new(),
+        "a drafted entry passes the pack check once brann is cast"
+    );
     let v: toml::Table = toml::from_str(&text).unwrap();
     let entry = &v["cast"]["brann"];
     assert_eq!(entry["name"].as_str(), Some("Brann"));

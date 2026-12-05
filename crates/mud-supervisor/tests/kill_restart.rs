@@ -923,6 +923,16 @@ fn spawn_child(point: &str, dir: &Path) -> Child {
 /// Runs the child to `point` at game time `now`, SIGKILLs it there, and
 /// returns what it marked.
 fn kill_at(point: &str, dir: &Path, now: u64, after: Duration) -> String {
+    kill_when(point, dir, now, |_| {
+        std::thread::sleep(after);
+        true
+    })
+}
+
+/// As [`kill_at`], but the kill waits, after the child reached `point`,
+/// until `ready` holds for `dir` (polled every 5 ms, for at most two
+/// minutes). A fixed delay races a slow runner; a state on disk does not.
+fn kill_when(point: &str, dir: &Path, now: u64, ready: impl Fn(&Path) -> bool) -> String {
     std::fs::write(dir.join("clock"), now.to_string()).unwrap();
     let mut child = spawn_child(point, dir);
     let deadline = Instant::now() + Duration::from_secs(120);
@@ -935,7 +945,17 @@ fn kill_at(point: &str, dir: &Path, now: u64, after: Duration) -> String {
         assert!(Instant::now() < deadline, "the child never reached {point}");
         std::thread::sleep(Duration::from_millis(5));
     }
-    std::thread::sleep(after);
+    while !ready(dir) {
+        if let Some(status) = child.try_wait().unwrap() {
+            let log = std::fs::read_to_string(dir.join("child.log")).unwrap_or_default();
+            panic!("the child exited ({status}) at {point}: {log}");
+        }
+        assert!(
+            Instant::now() < deadline,
+            "the child never got ready at {point}"
+        );
+        std::thread::sleep(Duration::from_millis(5));
+    }
     // `Child::kill` is SIGKILL on unix: nothing runs after it.
     child.kill().unwrap();
     let status = child.wait().unwrap();
@@ -1118,7 +1138,17 @@ async fn kill_after_last_line() {
 #[tokio::test]
 async fn kill_during_retention() {
     let dir = tempfile::tempdir().unwrap();
-    kill_at("retention", dir.path(), T0, Duration::from_millis(30));
+    // The kill lands once a trim committed: the table no longer starts at
+    // seq 1. A reader sees only committed rows.
+    kill_when("retention", dir.path(), T0, |d| {
+        rusqlite::Connection::open(d.join("world.db"))
+            .and_then(|c| {
+                c.query_row("SELECT MIN(seq) FROM events", [], |r| {
+                    r.get::<_, Option<i64>>(0)
+                })
+            })
+            .is_ok_and(|lo| lo.is_some_and(|lo| lo > 1))
+    });
     let p = open(dir.path(), T0 + 31 * 86_400_000, scripted());
     let conn = rusqlite::Connection::open(dir.path().join("world.db")).unwrap();
     let (lo, hi, n): (i64, i64, i64) = conn

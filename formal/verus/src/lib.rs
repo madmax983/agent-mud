@@ -16,6 +16,7 @@ pub mod durability;
 pub mod hooks;
 pub mod injury;
 pub mod login_route;
+pub mod lore;
 pub mod persist;
 pub mod recovery;
 pub mod replay;

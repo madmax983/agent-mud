@@ -112,6 +112,7 @@ fn ctx(events: Vec<Event>, wake_id: &str) -> WakeContext {
         now_ms: 12 * 3_600_000,
         goals: Vec::new(),
         steward: Vec::new(),
+        lore: Vec::new(),
         booked: Vec::new(),
     }
 }

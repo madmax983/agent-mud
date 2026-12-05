@@ -15,6 +15,7 @@ pub mod game;
 pub mod hash;
 pub mod hooks;
 pub mod ids;
+pub mod lore;
 pub mod pack;
 pub mod parser;
 pub mod rewards;
@@ -34,7 +35,7 @@ pub use game::{
     Clock, CommitProbe, Durability, Game, ManualClock, RELOAD_EVENTS, Retained, Retention,
     SideError, SystemClock,
 };
-pub use ids::{EntityId, ItemId, PoolId, ProtoId, RoomId, Seq, ShopId, SkillId};
+pub use ids::{EntityId, ItemId, LoreId, PoolId, ProtoId, RoomId, Seq, ShopId, SkillId};
 pub use pack::WorldPack;
 pub use parser::{Command, SESSION_WORDS, parse, parse_with};
 pub use side::{SideOp, SideState};

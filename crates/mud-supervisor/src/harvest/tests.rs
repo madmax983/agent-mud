@@ -80,17 +80,9 @@ fn call(id: &str, name: &str, args: Value) -> ChatResponse {
     }
 }
 
-#[tokio::test(flavor = "multi_thread")]
-async fn a_durable_torin_posts_the_bounty_through_its_tools() {
-    let pack = Arc::new(WorldPack::crypt_v01().unwrap());
-    let game = Game::new(
-        World::new(Arc::clone(&pack), 1),
-        None,
-        Arc::new(ManualClock::new(1_000)),
-    );
-    let typing = Gate::new(Arc::clone(&game), 1, 0.0);
-    let model = Arc::new(Scripted::default());
-    model.replies.lock().unwrap().extend([
+/// Torin walks to the board and posts the ore bounty, then says so.
+fn bounty_replies() -> [ChatResponse; 5] {
+    [
         call("c1", "mud_look", json!({})),
         call("c2", "mud_command", json!({ "cmd": "move e" })),
         call("c3", "mud_command", json!({ "cmd": "move n" })),
@@ -104,7 +96,20 @@ async fn a_durable_torin_posts_the_bounty_through_its_tools() {
             stop_reason: StopReason::EndTurn,
             usage: TokenUsage::new(50, 5),
         },
-    ]);
+    ]
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_durable_torin_posts_the_bounty_through_its_tools() {
+    let pack = Arc::new(WorldPack::crypt_v01().unwrap());
+    let game = Game::new(
+        World::new(Arc::clone(&pack), 1),
+        None,
+        Arc::new(ManualClock::new(1_000)),
+    );
+    let typing = Gate::new(Arc::clone(&game), 1, 0.0);
+    let model = Arc::new(Scripted::default());
+    model.replies.lock().unwrap().extend(bounty_replies());
     let dir = tempfile::tempdir().unwrap();
     let torin = EntityId::from("torin");
     let mind = HarvestMind::new(
@@ -128,6 +133,7 @@ async fn a_durable_torin_posts_the_bounty_through_its_tools() {
         now_ms: 0,
         goals: Vec::new(),
         steward: Vec::new(),
+        lore: Vec::new(),
         booked: Vec::new(),
     };
     let tools = MudTools::new(Arc::clone(&game), typing, torin.clone());
@@ -221,6 +227,7 @@ async fn an_ambient_harvest_mind_sees_no_wake_tools_or_habit() {
         now_ms: 0,
         goals: Vec::new(),
         steward: Vec::new(),
+        lore: Vec::new(),
         booked: Vec::new(),
     };
     let tools = MudTools::new(Arc::clone(&game), typing, hale.clone());
@@ -313,6 +320,7 @@ async fn a_timed_out_wake_is_charged_when_its_job_ends() {
         now_ms: 0,
         goals: Vec::new(),
         steward: Vec::new(),
+        lore: Vec::new(),
         booked: Vec::new(),
     };
     let tools = MudTools::new(Arc::clone(&game), typing, torin.clone());
@@ -399,6 +407,7 @@ async fn a_timed_out_wake_settles_only_once_its_job_is_done() {
         now_ms: 0,
         goals: Vec::new(),
         steward: Vec::new(),
+        lore: Vec::new(),
         booked: Vec::new(),
     };
     let tools = MudTools::new(Arc::clone(&game), typing, torin.clone());
@@ -490,6 +499,7 @@ async fn harvest_db_history_is_bounded() {
             now_ms: n * 1_000,
             goals: Vec::new(),
             steward: Vec::new(),
+            lore: Vec::new(),
             booked: Vec::new(),
         };
         let r = mind.wake(ctx, tools.clone()).await.unwrap();
@@ -607,6 +617,7 @@ async fn the_worker_purges_sealed_runs_older_than_keep_days() {
             now_ms,
             goals: Vec::new(),
             steward: Vec::new(),
+            lore: Vec::new(),
             booked: Vec::new(),
         };
         mind.wake(ctx, tools.clone()).await.unwrap();
@@ -681,6 +692,7 @@ fn wake_of(game: &Game, torin: &EntityId, wake_id: &str) -> WakeContext {
         now_ms: 0,
         goals: Vec::new(),
         steward: Vec::new(),
+        lore: Vec::new(),
         booked: Vec::new(),
     }
 }

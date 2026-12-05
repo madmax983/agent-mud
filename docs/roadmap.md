@@ -60,6 +60,14 @@ goal kernel and its council, writes it to the row, and sends the revised
 persona to the daemon. The observer shows each revision and rolls a mind
 back to its pack card.
 
+## A lorebook known by who heard it
+
+Built in [ADR 0020](adr/0020-a-lorebook-known-by-who-heard-it.md). A pack's
+`lore.toml` gives each entry keys, a text and who knows it. A wake carries
+what its character knows and hears named, and a `say` teaches it to the
+room. Still open: regions and factions as scopes, a `tell` that spreads
+lore, and a told entry linked to its memory episode (ask 19).
+
 ## Upstream littleguy asks
 
 The autonomy work (ADR 0015, ADR 0016) asks littleguy for these, as

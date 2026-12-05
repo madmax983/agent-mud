@@ -469,6 +469,7 @@ fn a_long_wake_line_stays_under_lgs_cap() {
         now_ms: NOW,
         goals: Vec::new(),
         steward: Vec::new(),
+        lore: Vec::new(),
         booked: (1..=5)
             .map(|id| crate::wakes::Booking {
                 id,
@@ -1219,6 +1220,7 @@ async fn a_timed_out_wake_settles_only_once_its_op_is_read() {
         now_ms: NOW,
         goals: Vec::new(),
         steward: Vec::new(),
+        lore: Vec::new(),
         booked: Vec::new(),
     };
     let tools = MudTools::new(game, typing, torin.clone());
@@ -1408,6 +1410,7 @@ async fn a_real_lg_serve_answers_a_wake() {
         now_ms: NOW,
         goals: Vec::new(),
         steward: Vec::new(),
+        lore: Vec::new(),
         booked: Vec::new(),
     };
     let r = mind
