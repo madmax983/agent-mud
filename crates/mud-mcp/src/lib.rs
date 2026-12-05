@@ -189,6 +189,13 @@ async fn authenticate(
             },
         )
     });
+    // zerg's gateway opens its session and lists the tools with its
+    // upstream bearer and no agent header (Z15). That request passes with
+    // no Caller, so every tool call on it fails as not authenticated.
+    let gateway = agent.is_none() && presented.is_some_and(|t| tokens.is_upstream(t));
+    if caller.is_none() && gateway {
+        return next.run(request).await;
+    }
     let Some(caller) = caller else {
         let mut response = StatusCode::UNAUTHORIZED.into_response();
         response

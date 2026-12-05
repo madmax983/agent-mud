@@ -16,6 +16,7 @@ pub mod harvest;
 mod held;
 pub mod ledger;
 pub mod littleguy;
+pub mod memories;
 pub mod mind;
 pub mod persist;
 pub mod replay;

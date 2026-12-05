@@ -99,6 +99,12 @@ pub enum Command {
         /// The oath.
         text: String,
     },
+    /// Show, set or clear your persona: how others see your character
+    /// (ADR 0024). `None` shows it; an empty text clears it.
+    Persona {
+        /// The new persona, or `None` to show it.
+        text: Option<String>,
+    },
     /// Release someone from the oath they swore you (ADR 0021).
     Release {
         /// Whom.
@@ -197,6 +203,7 @@ impl Command {
             Self::Forgive { .. } => "forgive",
             Self::Swear { .. } => "swear",
             Self::Release { .. } => "release",
+            Self::Persona { .. } => "persona",
             Self::Buy { .. } => "buy",
             Self::Sell { .. } => "sell",
             Self::List { .. } => "list",
@@ -251,6 +258,7 @@ impl Command {
                 | Self::List { .. }
                 | Self::Who
                 | Self::Help
+                | Self::Persona { text: None }
         )
     }
 }
@@ -281,7 +289,7 @@ pub enum ParseError {
 /// The server reads them before the engine, so the engine never sees them,
 /// and no world script may declare a verb with one of these names.
 /// `password` above all must never reach a script or the command log.
-pub const SESSION_WORDS: &[&str] = &["password", "logout", "quit"];
+pub const SESSION_WORDS: &[&str] = &["password", "logout", "quit", "ooc"];
 
 /// Every built-in verb word and alias. A world script may not declare a
 /// verb with one of these names.
@@ -320,6 +328,7 @@ pub const BUILTIN_WORDS: &[&str] = &[
     "forgive",
     "swear",
     "release",
+    "persona",
     "buy",
     "sell",
     "list",
@@ -358,6 +367,7 @@ look | exits | examine <target> | move <dir> (or n/s/e/w/ne/nw/se/sw/u/d) | inve
 say <msg> ('msg) | emote <action> (:action) | tell <who> <msg> | board read | board post <msg>
 take <item> [from <container>] | drop <item> | give <item|10s> to <who>
 lend <10s> to <who> | repay <10s> to <who> | forgive <who> | swear <who> <oath> | release <who>
+persona [<how others see you>|clear]
 buy <item> [from <who>] | sell <item> [to <who>] | list [<who>] | equip <item> | unequip <item> | use <item> [on <target>]
 attack <target> | defend | flee [<dir>] | attempt <skill> [on <target>] | who | help";
 
@@ -540,6 +550,13 @@ pub fn parse(line: &str) -> Result<Command, ParseError> {
                 text: text(oath, "swear <who> <oath>")?,
             }
         }
+        "persona" => Command::Persona {
+            text: match rest.trim() {
+                "" => None,
+                "clear" => Some(String::new()),
+                t => Some(text(t, "persona [<how others see you>|clear]")?),
+            },
+        },
         "release" => Command::Release {
             who: arg(rest, "release <who>")?,
         },

@@ -294,3 +294,14 @@ app = ""                         # the app name zerg registered; agents are <app
 token_env = "ZERG_APP_TOKEN"     # the variable that holds the app token
 upstream_token_env = "MUD_ZERG_UPSTREAM_TOKEN" # the variable that holds the gateway's bearer
 entities = []                    # entities zerg hosts, whatever their tier's runtime
+
+# The out-of-character channel (ADR 0024, README.md#persona-and-ooc). A
+# player types `ooc` for help, `ooc recap` for the latest events around
+# them, and `ooc memories <who>` for what a character they met remembers
+# of them. Those need no model. `ooc <question>` asks a narrator, only
+# when `model` is set. The answers go to the asker alone, never the world.
+[ooc]
+# model = "flash"                # a [models] alias for the narrator; unset: no questions
+max_per_day = 20                 # questions one player may ask the narrator a day (UTC)
+recap_events = 12                # events one recap shows (1 to 100)
+timeout_ms = 30000               # how long the narrator may take, in ms

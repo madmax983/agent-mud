@@ -366,3 +366,49 @@ async fn a_tell_is_a_tell_line_for_both_ends_and_speech_is_not() {
     assert_eq!(bo.render(&ev).unwrap().kind, LineKind::Event);
     assert_eq!(ada.command("tell nobody hi")[0].kind, LineKind::Error);
 }
+
+#[tokio::test]
+async fn a_persona_shows_on_examine_as_the_players_own_words() {
+    let (g, p, a) = (game(), Arc::new(Presence::default()), accounts().await);
+    let (mut ada, _) = open(&g, &p, &a, "ada", Transport::Web).await;
+    let (mut bo, _) = open(&g, &p, &a, "bo", Transport::Web).await;
+    let set = say(&mut ada, "persona A tall courier <b>in grey</b>.").await;
+    assert_ne!(set.lines[0].kind, LineKind::Error, "{:?}", set.lines);
+    let shown = say(&mut ada, "persona").await;
+    assert!(
+        shown.lines[0]
+            .text
+            .ends_with("  A tall courier <b>in grey</b>."),
+        "{:?}",
+        shown.lines
+    );
+    let seen = say(&mut bo, "examine ada").await;
+    let text = seen.lines[0].text.clone();
+    assert!(
+        text.ends_with("They describe themselves: A tall courier <b>in grey</b>."),
+        "{text}"
+    );
+    say(&mut ada, "persona clear").await;
+    let seen = say(&mut bo, "examine ada").await;
+    assert!(!seen.lines[0].text.contains("describe themselves"));
+}
+
+#[tokio::test]
+async fn ooc_answers_only_the_asker_and_never_reaches_the_world() {
+    let (g, p, a) = (game(), Arc::new(Presence::default()), accounts().await);
+    let (mut ada, _) = open(&g, &p, &a, "ada", Transport::Web).await;
+    let mut rx = g.subscribe();
+    let me = EntityId::from("pc_ada");
+    let before = (g.sheet(&me), g.read_mark(&me));
+    for line in ["ooc", "OOC help", "ooc recap", "ooc what now?"] {
+        let out = say(&mut ada, line).await;
+        assert!(
+            out.lines.iter().all(|l| l.text.starts_with("[ooc] ")),
+            "{line}: {:?}",
+            out.lines
+        );
+        assert!(out.close.is_none());
+    }
+    assert!(rx.try_recv().is_err(), "no event");
+    assert_eq!((g.sheet(&me), g.read_mark(&me)), before, "no change");
+}

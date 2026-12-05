@@ -495,6 +495,11 @@ fn every_request() -> Vec<OwnerRequest> {
             id: 1,
         },
         OwnerRequest::Notes,
+        OwnerRequest::Recall {
+            query: "Ada".into(),
+            what: None,
+            limit: Some(5),
+        },
         OwnerRequest::Overlays,
         OwnerRequest::OverlayShow { version: 1 },
         OwnerRequest::RefinePropose,
@@ -514,6 +519,7 @@ fn every_request() -> Vec<OwnerRequest> {
             | OwnerRequest::Plans
             | OwnerRequest::Decide { .. }
             | OwnerRequest::Notes
+            | OwnerRequest::Recall { .. }
             | OwnerRequest::Overlays
             | OwnerRequest::OverlayShow { .. }
             | OwnerRequest::RefinePropose

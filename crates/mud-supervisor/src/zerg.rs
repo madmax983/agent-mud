@@ -238,7 +238,11 @@ impl ZergClient {
             .http
             .put(self.url(agent, ""))
             .json(&json!({ "config_toml": config_toml }));
-        let (status, body) = self.send(req, API_TIMEOUT).await?;
+        let (status, body) = match self.send(req, API_TIMEOUT).await {
+            // zerg answers a failed create 502 with its state body (Z15).
+            Err(ZergError::Status { status: 502, body }) if state_of(&body).is_ok() => (502, body),
+            other => other?,
+        };
         if status == 202 && body.trim().is_empty() {
             return Ok(AgentState::Provisioning);
         }
@@ -272,19 +276,21 @@ impl ZergClient {
     }
 
     /// Files a destroy of `agent`. It waits for the owner's approval in
-    /// zerg; the MUD never destroys a Sprite. Returns the destroy's id.
+    /// zerg; the MUD never destroys a Sprite. Returns the destroy's id, or
+    /// `None` when the agent had no Sprite and zerg removed it at once.
     ///
     /// # Errors
     /// zerg is unreachable or refuses.
-    pub async fn request_destroy(&self, agent: &str) -> Result<String, ZergError> {
+    pub async fn request_destroy(&self, agent: &str) -> Result<Option<String>, ZergError> {
         let (_, body) = self
             .send(self.http.delete(self.url(agent, "")), API_TIMEOUT)
             .await?;
         let v: Value =
             serde_json::from_str(&body).map_err(|e| ZergError::Malformed(e.to_string()))?;
         match &v["id"] {
-            Value::String(id) => Ok(id.clone()),
-            Value::Number(n) => Ok(n.to_string()),
+            Value::String(id) => Ok(Some(id.clone())),
+            Value::Number(n) => Ok(Some(n.to_string())),
+            Value::Null if v["removed"] == true => Ok(None),
             _ => Err(ZergError::Malformed("a destroy answer with no id".into())),
         }
     }

@@ -37,6 +37,8 @@ struct Fake {
     owner: Vec<Value>,
     /// The answer of the owner relay.
     answer: Option<Value>,
+    /// Agents that have no Sprite: a `DELETE` removes them at once.
+    bare: Vec<String>,
 }
 
 type Shared = Arc<Mutex<Fake>>;
@@ -83,7 +85,13 @@ async fn put_agent(
     f.configs.insert(agent.clone(), config);
     let b = state_body(&f, &agent);
     drop(f);
-    (StatusCode::ACCEPTED, Json(b)).into_response()
+    // zerg answers a failed create 502 with the state body (Z15).
+    let status = if b["state"] == "failed" {
+        StatusCode::BAD_GATEWAY
+    } else {
+        StatusCode::ACCEPTED
+    };
+    (status, Json(b)).into_response()
 }
 
 async fn get_agent(State(s): State<Shared>, Path(agent): Path<String>, h: HeaderMap) -> Response {
@@ -105,11 +113,14 @@ async fn delete_agent(
     if !authorized(&h) {
         return refuse();
     }
-    {
-        let mut f = s.lock().unwrap();
-        f.calls.push(format!("DELETE {agent}"));
-        f.states.insert(agent, "destroy_pending".into());
+    let mut f = s.lock().unwrap();
+    f.calls.push(format!("DELETE {agent}"));
+    if f.bare.contains(&agent) {
+        drop(f);
+        return Json(json!({ "id": null, "removed": true })).into_response();
     }
+    f.states.insert(agent, "destroy_pending".into());
+    drop(f);
     (StatusCode::ACCEPTED, Json(json!({ "id": 7 }))).into_response()
 }
 
@@ -269,7 +280,10 @@ async fn the_client_puts_reads_relays_and_files_a_destroy() {
         .await
         .unwrap();
     assert_eq!(a["kind"], "reply");
-    assert_eq!(c.request_destroy("crypt-torin").await.unwrap(), "7");
+    assert_eq!(
+        c.request_destroy("crypt-torin").await.unwrap(),
+        Some("7".into())
+    );
     assert_eq!(
         c.agent_state("crypt-torin").await.unwrap(),
         AgentState::DestroyPending
@@ -481,7 +495,7 @@ async fn a_destroy_only_files_a_request() {
     let m = mind(&url);
     let torin = EntityId::from("torin");
     m.wake(ctx(), tools()).await.unwrap();
-    assert_eq!(m.request_destroy(&torin).await.unwrap(), "7");
+    assert_eq!(m.request_destroy(&torin).await.unwrap(), Some("7".into()));
     assert!(m.running_link(&torin).await.is_none());
     let e = m.wake(ctx(), tools()).await.unwrap_err();
     assert!(
@@ -493,4 +507,22 @@ async fn a_destroy_only_files_a_request() {
         .await
         .unwrap_err();
     assert!(matches!(e, MindError::Unavailable(_)));
+}
+
+#[tokio::test]
+async fn a_failed_create_is_a_state_and_a_bare_agent_is_removed_at_once() {
+    let fake = Shared::default();
+    let url = serve(Arc::clone(&fake)).await;
+    let c = ZergClient::new(app(&url, TOKEN)).unwrap();
+    {
+        let mut f = fake.lock().unwrap();
+        f.states.insert("crypt-torin".into(), "failed".into());
+        f.bare.push("crypt-marta".into());
+    }
+    assert_eq!(
+        c.put_agent("crypt-torin", "owner = 1\n").await.unwrap(),
+        AgentState::Failed("image pull failed".into()),
+        "a 502 with a state body is a failed create, not an error"
+    );
+    assert_eq!(c.request_destroy("crypt-marta").await.unwrap(), None);
 }

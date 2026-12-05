@@ -1494,3 +1494,162 @@ async fn the_card_rollback_needs_the_token_and_a_steward() {
         .unwrap();
     assert_eq!(none.status(), 404, "this server keeps no steward");
 }
+
+/// Plays Marta with a fake lg that remembers Ada and a stranger.
+#[derive(Debug)]
+struct MartaMind(std::path::PathBuf);
+
+impl mud_supervisor::steward::OwnedDaemons for MartaMind {
+    fn entities(&self) -> Vec<mud_world::EntityId> {
+        vec![mud_world::EntityId::from("marta")]
+    }
+
+    fn running_socket<'a>(
+        &'a self,
+        _entity: &'a mud_world::EntityId,
+    ) -> mud_supervisor::mind::BoxFuture<'a, Option<std::path::PathBuf>> {
+        Box::pin(std::future::ready(Some(self.0.clone())))
+    }
+
+    fn start_key<'a>(
+        &'a self,
+        _entity: &'a mud_world::EntityId,
+    ) -> mud_supervisor::mind::BoxFuture<'a, Option<u32>> {
+        Box::pin(std::future::ready(Some(1)))
+    }
+
+    fn brief(
+        &self,
+        _entity: &mud_world::EntityId,
+    ) -> Option<mud_supervisor::littleguy::PersonaText> {
+        None
+    }
+
+    fn settle<'a>(
+        &'a self,
+        _entity: &'a mud_world::EntityId,
+        _now_ms: u64,
+    ) -> mud_supervisor::mind::BoxFuture<'a, mud_supervisor::mind::Usage> {
+        Box::pin(std::future::ready(mud_supervisor::mind::Usage::default()))
+    }
+
+    fn set_quiet<'a>(
+        &'a self,
+        _entity: &'a mud_world::EntityId,
+        _quiet: bool,
+    ) -> mud_supervisor::mind::BoxFuture<'a, Result<(), mud_supervisor::mind::MindError>> {
+        Box::pin(std::future::ready(Ok(())))
+    }
+
+    fn is_quiet(&self, _entity: &mud_world::EntityId) -> bool {
+        false
+    }
+
+    fn set_persona<'a>(
+        &'a self,
+        _entity: &'a mud_world::EntityId,
+        _text: String,
+    ) -> mud_supervisor::mind::BoxFuture<'a, Result<(), mud_supervisor::mind::MindError>> {
+        Box::pin(std::future::ready(Ok(())))
+    }
+}
+
+/// A fake lg on a Unix socket that answers every recall the same way.
+fn marta_lg(dir: &std::path::Path) -> std::path::PathBuf {
+    use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+    let sock = dir.join("marta.sock");
+    let listener = tokio::net::UnixListener::bind(&sock).unwrap();
+    tokio::spawn(async move {
+        while let Ok((stream, _)) = listener.accept().await {
+            tokio::spawn(async move {
+                let (r, mut w) = stream.into_split();
+                let mut lines = BufReader::new(r).lines();
+                while let Ok(Some(_)) = lines.next_line().await {
+                    let answer = json!({ "kind": "recalled", "hits": [
+                        { "kind": "fact", "text": "Ada owes me <b>a silver</b>.", "score_permille": 900, "current": true },
+                        { "kind": "fact", "text": "Bo broke a mug.", "score_permille": 800, "current": true },
+                    ]});
+                    let mut out = answer.to_string();
+                    out.push('\n');
+                    w.write_all(out.as_bytes()).await.unwrap();
+                }
+            });
+        }
+    });
+    sock
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_memories_page_needs_the_token_and_shows_only_what_names_the_player() {
+    let dir = tempfile::tempdir().unwrap();
+    let sock = marta_lg(dir.path());
+    let (addr, built, _) = boot_edit(
+        None,
+        |_| {},
+        |b| {
+            let mind: Arc<dyn mud_supervisor::steward::OwnedDaemons> = Arc::new(MartaMind(sock));
+            b.mud = Arc::new(web::Mud {
+                ooc: Arc::new(mud_server::ooc::Ooc::new(
+                    mud_server::config::OocSection::default(),
+                    None,
+                    vec![mind],
+                )),
+                ..(*b.mud).clone()
+            });
+        },
+    )
+    .await;
+    let token = built.mud.admin_token.clone();
+    let anon = http()
+        .get(format!(
+            "http://{addr}/observer/memories?mind=marta&of=pc_ada"
+        ))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(anon.status(), 401);
+
+    let g = &built.mud.game;
+    let ada = g.login("ada").unwrap();
+    let list = http()
+        .get(format!("http://{addr}/observer/memories?token={token}"))
+        .send()
+        .await
+        .unwrap()
+        .text()
+        .await
+        .unwrap();
+    assert!(
+        list.contains("Marta") && list.contains("nobody yet"),
+        "{list}"
+    );
+    g.execute(&ada, "east");
+    g.execute(&ada, "say Evening.");
+    let list = http()
+        .get(format!("http://{addr}/observer/memories?token={token}"))
+        .send()
+        .await
+        .unwrap()
+        .text()
+        .await
+        .unwrap();
+    assert!(list.contains("mind=marta&amp;of=pc_ada"), "{list}");
+
+    let one = http()
+        .get(format!(
+            "http://{addr}/observer/memories?token={token}&mind=marta&of={}",
+            ada.as_str()
+        ))
+        .send()
+        .await
+        .unwrap()
+        .text()
+        .await
+        .unwrap();
+    assert!(one.contains("What Marta remembers of you:"), "{one}");
+    assert!(
+        one.contains("Ada owes me &lt;b&gt;a silver&lt;/b&gt;."),
+        "maud escapes it"
+    );
+    assert!(!one.contains("Bo broke a mug"), "only what names Ada");
+}

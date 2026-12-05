@@ -39,10 +39,10 @@ by the app's owner. zerg serves the app at `/apps/v1`:
 
 | Route | What it does |
 |---|---|
-| `PUT /apps/v1/agents/{agent}` | Creates the agent, or updates its config. The body is `{ "config_toml": ... }`: the persona, the card and the model, with no `owner`, `[ui]`, `[heartbeat]` or `[[mcp.server]]`. zerg adds its own entries, and grants the agent the app's role. A config with `[[mcp.server]]`, `[hooks]` or `[fleet]` answers 422. It answers `202` while the Sprite comes up and `200` once lg answers |
+| `PUT /apps/v1/agents/{agent}` | Creates the agent, or updates its config. The body is `{ "config_toml": ... }`: the persona, the card and the model, with no `owner`, `[ui]`, `[heartbeat]` or `[[mcp.server]]`. zerg adds its own entries, and grants the agent the app's role. A config with `[[mcp.server]]`, `[hooks]` or `[fleet]` answers 422. It answers `202` while the Sprite comes up and `200` once lg answers. A failed create answers `502` with `{"state": "failed", "reason": ...}`, which the MUD reads as the `failed` state |
 | `GET /apps/v1/agents/{agent}` | The agent's state: `provisioning`, `ready`, `failed` with a reason, or `destroy_pending` |
-| `POST /apps/v1/agents/{agent}/owner` | Sends one lg owner request (the JSON line of the socket protocol) to the agent's owner hook and returns lg's answer. Only the kinds the MUD uses pass: `chat`, `approvals`, `plans`, `notes`, `decide`, `overlays`, `overlay_show`, `overlay_put`, `overlay_activate`, `refine_propose` and `reload`. `approve`, `deny` and `chat_stream` answer 403: the relay never approves a tool call, and a wake uses plain `chat` |
-| `DELETE /apps/v1/agents/{agent}` | Files a destroy and answers 202 with its `id`. The agent is `destroy_pending` until the owner approves it on zerg's home page, as every destroy does (zerg ADR 0005) |
+| `POST /apps/v1/agents/{agent}/owner` | Sends one lg owner request (the JSON line of the socket protocol) to the agent's owner hook and returns lg's answer. Only the kinds the MUD uses pass: `chat`, `approvals`, `plans`, `notes`, `decide`, `overlays`, `overlay_show`, `overlay_put`, `overlay_activate`, `refine_propose`, `reload` and `recall` (ADR 0024). `approve`, `deny` and `chat_stream` answer 403: the relay never approves a tool call, and a wake uses plain `chat` |
+| `DELETE /apps/v1/agents/{agent}` | Files a destroy and answers 202 with its `id`. The agent is `destroy_pending` until the owner approves it on zerg's home page, as every destroy does (zerg ADR 0005). An agent with no Sprite yet is removed at once: `200` with `{"id": null, "removed": true}` |
 
 An app reaches only its own agents. A name outside `<app>-` answers 404,
 and a name zerg's agent rule refuses answers 422. An entity id maps to
@@ -63,9 +63,12 @@ in zerg, `upstream_token_env` in the MUD) and adds
 `X-Zerg-Agent: <agent>`, the agent that zerg itself authenticated. zerg
 overwrites any `X-Zerg-Agent` the caller sent.
 
-The MUD's `/mcp` accepts that bearer only with the header. The header
-must name `<app>-<entity>` for an entity the MUD hosts on zerg. The MUD
-then acts as that entity's own token, with its own `mud_events` cursor.
+The MUD's `/mcp` acts as an entity for that bearer only with the header.
+The header must name `<app>-<entity>` for an entity the MUD hosts on
+zerg. The MUD then acts as that entity's own token, with its own
+`mud_events` cursor. zerg's gateway sends the header on `tools/call`
+only. So the bearer alone may open a session and list the tools, but it
+is no entity: each tool call on it fails as not authenticated.
 So one entity per caller still holds (ADR 0005), and a MUD restart sends
 nothing to zerg.
 

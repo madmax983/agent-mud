@@ -231,10 +231,12 @@ impl ZergMind {
     }
 
     /// Files a destroy of `entity`'s agent. It waits for the owner in zerg.
+    /// `None` means the agent had no Sprite and zerg removed it at once.
+    /// Either way the MUD wakes the agent no more.
     ///
     /// # Errors
     /// The entity is not hosted, or zerg refuses.
-    pub async fn request_destroy(&self, entity: &EntityId) -> Result<String, MindError> {
+    pub async fn request_destroy(&self, entity: &EntityId) -> Result<Option<String>, MindError> {
         let agent = self
             .agent(entity)
             .ok_or_else(|| MindError::Unavailable(format!("{entity} is not hosted on zerg")))?;

@@ -184,10 +184,13 @@ impl World {
             if !gear.is_empty() {
                 let _ = write!(text, " Gear: {}.", gear.join(", "));
             }
-            return Ok((
-                text,
-                json!({ "entity": { "id": e.id, "name": e.name, "kind": kind_word(e.kind), "condition": cond, "gear": gear, "description": e.description } }),
-            ));
+            let mut entity = json!({ "id": e.id, "name": e.name, "kind": kind_word(e.kind), "condition": cond, "gear": gear, "description": e.description });
+            // A player's persona is player text: it rides apart from the
+            // narrative, and each transport renders it (ADR 0024).
+            if let Some(p) = &e.persona {
+                entity["untrusted_text"] = json!(p);
+            }
+            return Ok((text, json!({ "entity": entity })));
         }
         let here: Vec<_> = self
             .state
@@ -529,5 +532,60 @@ fn exits_line(v: &Value) -> String {
         "none".to_owned()
     } else {
         parts.join(", ")
+    }
+}
+
+/// The longest persona, in characters (ADR 0024).
+pub const MAX_PERSONA_CHARS: usize = 300;
+
+impl World {
+    /// `persona [<text>|clear]`: shows, sets or clears how others see the
+    /// actor's character (ADR 0024). A cast member has its card instead.
+    pub(crate) fn persona(&mut self, actor: &EntityId, text: Option<&str>) -> Done {
+        let me = self.me(actor)?;
+        let Some(text) = text else {
+            return Ok(me.persona.as_ref().map_or_else(
+                || {
+                    (
+                        "You have no persona. Type persona <how others see you>.".to_owned(),
+                        json!({ "persona": null }),
+                    )
+                },
+                |p| {
+                    (
+                        "Your persona:".to_owned(),
+                        json!({ "persona": { "untrusted_text": p } }),
+                    )
+                },
+            ));
+        };
+        if self.pack.cast.contains_key(actor) {
+            return Err(Fail::new(
+                ErrorCode::Refused,
+                "a character of the cast has its card; persona is for players",
+            ));
+        }
+        if text.chars().count() > MAX_PERSONA_CHARS {
+            return Err(Fail::new(
+                ErrorCode::Refused,
+                format!("a persona is at most {MAX_PERSONA_CHARS} characters"),
+            ));
+        }
+        let new = (!text.is_empty()).then(|| text.to_owned());
+        let cleared = new.is_none();
+        if let Some(e) = self.state.entities.get_mut(actor) {
+            e.persona = new;
+        }
+        Ok(if cleared {
+            (
+                "You clear your persona.".to_owned(),
+                json!({ "persona": null }),
+            )
+        } else {
+            (
+                "You set your persona. Others see it when they examine you:".to_owned(),
+                json!({ "persona": { "untrusted_text": text } }),
+            )
+        })
     }
 }
