@@ -383,3 +383,15 @@ fn the_debug_view_names_no_secret() {
     let s = format!("{:?}", Ooc::offline());
     assert!(s.contains("narrator: false"), "{s}");
 }
+
+#[tokio::test]
+async fn ooc_story_shows_the_hook_and_never_the_plot() {
+    let g = game();
+    let ada = g.login("ada").unwrap();
+    g.story_step();
+    let got = joined(&Ooc::offline().answer(&g, &ada, "story").await);
+    assert!(got.starts_with("[ooc] The restless warden: "), "{got}");
+    assert!(got.contains("Hale"), "{got}");
+    assert!(!got.contains("dwarf foreman"), "never the plot");
+    assert!(!got.contains("  - "), "nothing happened yet");
+}

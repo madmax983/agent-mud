@@ -872,6 +872,32 @@ impl Game {
         self.write(World::tick)
     }
 
+    /// The story step (ADR 0025): starts each arc not started yet, and
+    /// answers the beats that are due.
+    pub fn story_step(&self) -> Vec<crate::story::StoryDue> {
+        self.write(World::story_step)
+    }
+
+    /// Fires `beat` of `arc` with the DM's `notes`, when it is the arc's
+    /// next beat and due. Answers the cast members it cues.
+    ///
+    /// # Errors
+    /// The arc is unknown, or the beat is not next or not due.
+    pub fn fire_beat(
+        &self,
+        arc: &crate::ids::ArcId,
+        beat: &crate::ids::BeatId,
+        notes: &std::collections::BTreeMap<EntityId, String>,
+    ) -> Result<Vec<EntityId>, crate::story::StoryError> {
+        self.write(|w, now| w.fire_beat(now, arc, beat, notes))
+    }
+
+    /// What players see of the story: hooks and public lines.
+    #[must_use]
+    pub fn player_story(&self) -> Vec<crate::story::PlayerStory> {
+        self.read(World::player_story)
+    }
+
     /// `mud_look` for `viewer`.
     #[must_use]
     pub fn look(&self, viewer: &EntityId) -> serde_json::Value {

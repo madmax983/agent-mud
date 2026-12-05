@@ -305,3 +305,17 @@ entities = []                    # entities zerg hosts, whatever their tier's ru
 max_per_day = 20                 # questions one player may ask the narrator a day (UTC)
 recap_events = 12                # events one recap shows (1 to 100)
 timeout_ms = 30000               # how long the narrator may take, in ms
+
+# The story director (ADR 0025, README.md#story-arcs). A pack's arcs.toml
+# holds arcs: a hook players see with `ooc story`, a hidden plot, and
+# beats that fire in order once players have done what each beat waits
+# for. Code decides when a beat is due; the DM only says when it lands and
+# adds a short note to each character it cues. Without a DM model, a due
+# beat fires at once. A pass with nothing due costs nothing.
+[story]
+enabled = true                   # runs only for a pack with arcs
+# dm_model = "flash"             # a [models] alias for the DM; unset: no DM, no notes
+every_secs = 300                 # seconds between passes (10 to 86400)
+max_hold_minutes = 240           # the longest the DM may hold a due beat (at most 10080)
+digest_events = 30               # player acts the DM reads (1 to 200)
+timeout_ms = 60000               # how long the DM may take, in ms

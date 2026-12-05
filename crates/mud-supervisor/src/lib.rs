@@ -25,6 +25,7 @@ pub mod runtime;
 pub mod scene;
 pub mod scripted;
 pub mod steward;
+pub mod story;
 pub mod ticks;
 pub mod turing;
 pub mod wakes;

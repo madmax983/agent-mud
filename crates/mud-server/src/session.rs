@@ -250,7 +250,7 @@ pub const TOO_LONG: &str = "That line is too long; nothing was done.";
 
 /// The help line for the session words.
 pub const ACCOUNT_HELP: &str = "Account: password (change it) · logout (forget this browser) · quit\n\
-Out of character: ooc (help) · ooc recap · ooc memories <who> · ooc <question>";
+Out of character: ooc (help) · ooc recap · ooc story · ooc memories <who> · ooc <question>";
 
 /// A logged-in player.
 #[derive(Debug)]

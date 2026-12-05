@@ -29,5 +29,6 @@ number, and the number is assigned when the ADR merges.
 | [0022](0022-a-scene-director-gives-turns.md) | A scene director gives turns: with a player and two or more NPC minds in a room, one speaks at a time, a name goes next, up to `[supervisor.scene] max_turns` and `token_budget` |
 | [0023](0023-minds-hosted-on-zerg.md) | Minds hosted on zerg: the MUD is a zerg app, puts each hosted agent's config, wakes it through zerg's owner relay, and trusts `X-Zerg-Agent` only with the gateway's upstream bearer; a destroy waits for the owner |
 | [0024](0024-the-player-layer.md) | The player layer: a `persona` per player as untrusted text, an `ooc` session word for help, recaps and a narrator, and a mind's memories of a player through lg's `recall`, also on the observer |
+| [0025](0025-story-arcs-with-a-dm.md) | Story arcs with a DM: `arcs.toml` (hook, hidden plot, ordered beats on what players did), progress kept by the world, a DM that only says when and adds guarded notes, and cues on each cast member's sheet |
 
 Planned work that these decisions shape is in [the roadmap](../roadmap.md).

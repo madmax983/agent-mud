@@ -35,6 +35,85 @@ pub struct MudConfig {
     pub zerg: ZergSection,
     /// The out-of-character channel (ADR 0024).
     pub ooc: OocSection,
+    /// The story director (ADR 0025).
+    pub story: StorySection,
+}
+
+/// `[story]`: the director of the pack's arcs (ADR 0025). Without a DM
+/// model, a due beat fires at once with no notes.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct StorySection {
+    /// Whether the director runs. It runs only for a pack with arcs.
+    pub enabled: bool,
+    /// The `[models]` alias of the DM. Unset: no DM, no notes.
+    pub dm_model: Option<String>,
+    /// Seconds between passes.
+    pub every_secs: u64,
+    /// The longest the DM may hold a due beat, in minutes.
+    pub max_hold_minutes: u64,
+    /// The player acts the DM reads.
+    pub digest_events: usize,
+    /// How long the DM may take, in ms.
+    pub timeout_ms: u64,
+}
+
+impl Default for StorySection {
+    fn default() -> Self {
+        let d = mud_supervisor::story::StoryConfig::default();
+        Self {
+            enabled: d.enabled,
+            dm_model: None,
+            every_secs: d.every_secs,
+            max_hold_minutes: d.max_hold_minutes,
+            digest_events: d.digest_events,
+            timeout_ms: d.timeout_ms,
+        }
+    }
+}
+
+impl StorySection {
+    /// Checks the section against the model aliases.
+    ///
+    /// # Errors
+    /// `dm_model` names no alias, or a bound is out of range.
+    pub fn check(&self, models: &BTreeMap<String, ModelConfig>) -> anyhow::Result<()> {
+        if let Some(alias) = &self.dm_model {
+            anyhow::ensure!(
+                models.contains_key(alias),
+                "[story] dm_model = {alias:?} names no [models.{alias}]"
+            );
+        }
+        anyhow::ensure!(
+            (10..=86_400).contains(&self.every_secs),
+            "[story] every_secs must be from 10 to 86400"
+        );
+        anyhow::ensure!(
+            self.max_hold_minutes <= 10_080,
+            "[story] max_hold_minutes must be at most 10080 (a week)"
+        );
+        anyhow::ensure!(
+            (1..=200).contains(&self.digest_events),
+            "[story] digest_events must be from 1 to 200"
+        );
+        anyhow::ensure!(
+            (1_000..=300_000).contains(&self.timeout_ms),
+            "[story] timeout_ms must be from 1000 to 300000"
+        );
+        Ok(())
+    }
+
+    /// The director's settings.
+    #[must_use]
+    pub const fn director(&self) -> mud_supervisor::story::StoryConfig {
+        mud_supervisor::story::StoryConfig {
+            enabled: self.enabled,
+            every_secs: self.every_secs,
+            max_hold_minutes: self.max_hold_minutes,
+            digest_events: self.digest_events,
+            timeout_ms: self.timeout_ms,
+        }
+    }
 }
 
 /// `[ooc]`: the out-of-character channel (ADR 0024). `ooc help`,
@@ -2090,5 +2169,59 @@ keep = 1"
         let parsed: MudConfig = toml::from_str("[ooc]\nmax_per_day = 0").unwrap();
         assert_eq!(parsed.ooc.max_per_day, 0);
         assert!(toml::from_str::<MudConfig>("[ooc]\nnarrator = 1").is_err());
+    }
+
+    #[test]
+    fn the_story_section_checks_its_alias_and_bounds() {
+        let models = BTreeMap::from([("flash".to_owned(), model("m"))]);
+        assert!(StorySection::default().check(&BTreeMap::new()).is_ok());
+        let dm = StorySection {
+            dm_model: Some("flash".into()),
+            ..StorySection::default()
+        };
+        assert!(dm.check(&models).is_ok());
+        assert_eq!(dm.director(), mud_supervisor::story::StoryConfig::default());
+        let unknown = StorySection {
+            dm_model: Some("nope".into()),
+            ..StorySection::default()
+        };
+        assert!(
+            unknown
+                .check(&models)
+                .unwrap_err()
+                .to_string()
+                .contains("[models.nope]")
+        );
+        for bad in [
+            StorySection {
+                every_secs: 9,
+                ..StorySection::default()
+            },
+            StorySection {
+                every_secs: 86_401,
+                ..StorySection::default()
+            },
+            StorySection {
+                max_hold_minutes: 10_081,
+                ..StorySection::default()
+            },
+            StorySection {
+                digest_events: 0,
+                ..StorySection::default()
+            },
+            StorySection {
+                digest_events: 201,
+                ..StorySection::default()
+            },
+            StorySection {
+                timeout_ms: 999,
+                ..StorySection::default()
+            },
+        ] {
+            assert!(bad.check(&models).is_err(), "{bad:?}");
+        }
+        assert!(toml::from_str::<MudConfig>("[story]\ndm = 1").is_err());
+        let off: MudConfig = toml::from_str("[story]\nenabled = false").unwrap();
+        assert!(!off.story.enabled);
     }
 }

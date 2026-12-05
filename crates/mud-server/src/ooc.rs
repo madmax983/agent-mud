@@ -6,6 +6,8 @@
 //!
 //! - `ooc` or `ooc help`: what the channel does.
 //! - `ooc recap`: the newest events that reached the player.
+//! - `ooc story`: the hook of each story arc, and what happened so far
+//!   (ADR 0025). Never the hidden plot.
 //! - `ooc memories <who>`: what a character remembers of the player, read
 //!   from its own lg memory with no model call. Only a character the
 //!   player met.
@@ -28,6 +30,7 @@ use crate::session::{Line, LineKind};
 /// What `ooc help` says.
 pub const HELP: &str = "Out of character, only you see these. \
 ooc recap: what happened around you lately · \
+ooc story: the stories afoot and what happened so far · \
 ooc memories <who>: what a character you met remembers of you · \
 ooc <question>: ask the narrator about the game";
 
@@ -50,6 +53,21 @@ const DAY_MS: u64 = 86_400_000;
 /// One `[ooc]` line.
 fn line(text: impl Into<String>) -> Line {
     Line::new(LineKind::System, format!("[ooc] {}", text.into()))
+}
+
+/// The hook of each story arc, and the public line of each beat so far.
+fn story(game: &Game) -> Vec<Line> {
+    let arcs = game.player_story();
+    if arcs.is_empty() {
+        return vec![line("No story is afoot in this world.")];
+    }
+    let mut out = Vec::new();
+    for a in arcs {
+        let ended = if a.ended { " (it is over)" } else { "" };
+        out.push(line(format!("{}{ended}: {}", a.title, a.hook)));
+        out.extend(a.so_far.iter().map(|s| line(format!("  - {s}"))));
+    }
+    out
 }
 
 /// The out-of-character channel of every session.
@@ -102,6 +120,7 @@ impl Ooc {
         match word.to_ascii_lowercase().as_str() {
             "" | "help" if tail.is_empty() => vec![line(HELP)],
             "recap" if tail.is_empty() => self.recap(game, me),
+            "story" if tail.is_empty() => story(game),
             "memories" | "memory" => self.memories(game, me, tail).await,
             _ => self.ask(game, me, rest).await,
         }

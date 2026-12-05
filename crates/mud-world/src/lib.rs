@@ -23,6 +23,7 @@ pub mod schedule;
 pub mod side;
 pub mod state;
 pub mod store;
+pub mod story;
 pub mod ties;
 
 pub use engine::{
@@ -36,7 +37,9 @@ pub use game::{
     Clock, CommitProbe, Durability, Game, ManualClock, RELOAD_EVENTS, Retained, Retention,
     SideError, SystemClock,
 };
-pub use ids::{EntityId, ItemId, LoreId, PoolId, ProtoId, RoomId, Seq, ShopId, SkillId};
+pub use ids::{
+    ArcId, BeatId, EntityId, ItemId, LoreId, PoolId, ProtoId, RoomId, Seq, ShopId, SkillId,
+};
 pub use pack::WorldPack;
 pub use parser::{Command, SESSION_WORDS, parse, parse_with};
 pub use side::{SideOp, SideState};

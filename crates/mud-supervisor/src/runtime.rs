@@ -253,6 +253,23 @@ pub enum ObserverEvent {
     /// What the Steward did as each agent's owner (ADR 0015): a goal
     /// decided, a daemon made quiet or loud, a check that failed.
     Steward(crate::steward::StewardEvent),
+    /// What the story director did with a due beat (ADR 0025).
+    Story {
+        /// The arc.
+        arc: mud_world::ArcId,
+        /// The beat.
+        beat: mud_world::BeatId,
+        /// `fired`, `held` or `refused`.
+        action: String,
+        /// The cast members it cued.
+        cued: Vec<EntityId>,
+        /// The DM's notes kept.
+        notes: usize,
+        /// Why the world refused it.
+        why: Option<String>,
+        /// When.
+        at_ms: u64,
+    },
     /// What a mind told the operator ([`Mind::take_notices`]), such as an
     /// older `lg` that runs without a section. It is kept in the boot
     /// report too, so an observer opened later still sees it.
@@ -1927,6 +1944,11 @@ impl Supervisor {
                 })
                 .collect()
         })
+    }
+
+    /// Publishes a story event on the observer feed (ADR 0025).
+    pub fn publish_story(&self, event: ObserverEvent) {
+        self.publish(event);
     }
 
     /// Publishes a Steward event on the observer feed.

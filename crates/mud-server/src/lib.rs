@@ -116,6 +116,9 @@ pub struct Built {
     /// The Steward, when it runs: `[littleguy.steward] enabled` and an
     /// agent on littleguy (ADR 0015).
     pub steward: Option<Arc<Steward>>,
+    /// The story director, when the pack has arcs and `[story] enabled`
+    /// (ADR 0025).
+    pub story: Option<Arc<mud_supervisor::story::Director>>,
     /// The supervisor step interval.
     pub step: Duration,
     /// Whether the admin token was made at startup (and so may be logged)
@@ -222,15 +225,7 @@ pub async fn open_accounts(cfg: &MudConfig, game: &Game) -> anyhow::Result<Accou
 /// The pack, its scripts, the store or the accounts fail to open, a mind
 /// cannot be built, or the proxy setup would merge every player.
 pub async fn build(cfg: &MudConfig) -> anyhow::Result<Built> {
-    cfg.check_proxy()?;
-    cfg.supervisor.check_restart()?;
-    cfg.littleguy.check()?;
-    cfg.littleguy.check_steward(&cfg.models)?;
-    cfg.minds.harvest.history()?;
-    cfg.ooc.check(&cfg.models)?;
-    for w in cfg.plaintext_warnings() {
-        tracing::warn!("{w}");
-    }
+    check_config(cfg)?;
     let pack = Arc::new(match &cfg.world.pack {
         Some(dir) => WorldPack::load(dir)?,
         None => WorldPack::crypt_v01()?,
@@ -299,6 +294,7 @@ pub async fn build(cfg: &MudConfig) -> anyhow::Result<Built> {
         daemons.clone(),
     ));
     let steward = steward(cfg, &sup, daemons, steward_rows, game.boot())?;
+    let story = story_director(cfg, &pack, &sup)?;
     let (admin_token, admin_token_generated) =
         admin_token(std::env::var(&cfg.server.admin_token_env).ok())?;
     let accounts = Arc::new(open_accounts(cfg, &game).await?);
@@ -327,8 +323,41 @@ pub async fn build(cfg: &MudConfig) -> anyhow::Result<Built> {
         tokens,
         littleguy: minds.littleguy,
         steward,
+        story,
         step: Duration::from_millis(cfg.supervisor.step_ms.max(10)),
     })
+}
+
+/// Checks each section of the config before anything opens.
+fn check_config(cfg: &MudConfig) -> anyhow::Result<()> {
+    cfg.check_proxy()?;
+    cfg.supervisor.check_restart()?;
+    cfg.littleguy.check()?;
+    cfg.littleguy.check_steward(&cfg.models)?;
+    cfg.minds.harvest.history()?;
+    cfg.ooc.check(&cfg.models)?;
+    cfg.story.check(&cfg.models)?;
+    for w in cfg.plaintext_warnings() {
+        tracing::warn!("{w}");
+    }
+    Ok(())
+}
+
+/// Builds the story director when `[story] enabled` and the pack has arcs.
+fn story_director(
+    cfg: &MudConfig,
+    pack: &WorldPack,
+    sup: &Arc<Supervisor>,
+) -> anyhow::Result<Option<Arc<mud_supervisor::story::Director>>> {
+    if !cfg.story.enabled || pack.arcs.is_empty() {
+        return Ok(None);
+    }
+    let dm = model_client(cfg, cfg.story.dm_model.as_deref(), "[story] dm_model")?;
+    Ok(Some(Arc::new(mud_supervisor::story::Director::new(
+        Arc::clone(sup),
+        dm,
+        cfg.story.director(),
+    ))))
 }
 
 /// The narrator of `[ooc] model`, or `None` with no model set.
@@ -336,17 +365,31 @@ pub async fn build(cfg: &MudConfig) -> anyhow::Result<Built> {
 /// # Errors
 /// The alias's key variable is unset, or the client cannot be built.
 fn narrator(cfg: &MudConfig) -> anyhow::Result<Option<Arc<dyn LlmClient>>> {
-    let Some(alias) = &cfg.ooc.model else {
+    model_client(cfg, cfg.ooc.model.as_deref(), "[ooc] model")
+}
+
+/// The client of the `[models]` alias `alias`, named `what` in errors, or
+/// `None` with no alias set. The key comes from the environment only.
+///
+/// # Errors
+/// The alias is unknown, its key variable is unset, or the client cannot
+/// be built.
+fn model_client(
+    cfg: &MudConfig,
+    alias: Option<&str>,
+    what: &str,
+) -> anyhow::Result<Option<Arc<dyn LlmClient>>> {
+    let Some(alias) = alias else {
         return Ok(None);
     };
     let m = cfg
         .models
         .get(alias)
-        .with_context(|| format!("[ooc] model = {alias:?} names no [models.{alias}]"))?;
+        .with_context(|| format!("{what} = {alias:?} names no [models.{alias}]"))?;
     let key = std::env::var(&m.key_env)
-        .with_context(|| format!("{} is not set ([ooc] model {alias})", m.key_env))?;
+        .with_context(|| format!("{} is not set ({what} {alias})", m.key_env))?;
     let client = OpenAiCompatibleClient::new(m.base_url.clone(), m.model.clone(), key)
-        .map_err(|e| anyhow::anyhow!("[ooc] model {alias}: {e}"))?;
+        .map_err(|e| anyhow::anyhow!("{what} {alias}: {e}"))?;
     Ok(Some(Arc::new(client)))
 }
 
@@ -722,6 +765,9 @@ pub fn spawn_tasks(built: &Built) -> Vec<tokio::task::JoinHandle<()>> {
     let mut tasks = built.mud.sup.spawn(built.step);
     if let Some(steward) = &built.steward {
         tasks.extend(steward.spawn());
+    }
+    if let Some(story) = &built.story {
+        tasks.push(story.spawn());
     }
     tasks
 }
@@ -1173,6 +1219,23 @@ mod tests {
             assert_eq!(built.tokens.cursors_of(&e), [floor], "{e}");
             assert!(floor <= last, "{e}: never past the world");
         }
+    }
+
+    #[tokio::test]
+    async fn the_story_director_runs_for_a_pack_with_arcs_unless_turned_off() {
+        let mut cfg = MudConfig::default();
+        cfg.world.db = None;
+        cfg.accounts.bcrypt_cost = 4;
+        let built = build(&cfg).await.unwrap();
+        let director = built.story.clone().expect("the crypt pack has an arc");
+        assert!(format!("{director:?}").contains("dm: false"));
+        assert!(director.pass().await.is_empty(), "nothing is due yet");
+        cfg.story.enabled = false;
+        assert!(build(&cfg).await.unwrap().story.is_none());
+        cfg.story.enabled = true;
+        cfg.story.dm_model = Some("nope".into());
+        let e = build(&cfg).await.unwrap_err();
+        assert!(e.to_string().contains("[story] dm_model"), "{e}");
     }
 
     #[derive(Clone, Default)]

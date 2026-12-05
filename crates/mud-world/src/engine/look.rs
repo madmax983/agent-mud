@@ -361,6 +361,10 @@ impl World {
         if let (false, Some(obj)) = (ties.is_null(), v.as_object_mut()) {
             obj.insert("ties".into(), ties);
         }
+        let story = self.story_cues_view(&me.id);
+        if let (false, Some(obj)) = (story.is_null(), v.as_object_mut()) {
+            obj.insert("story".into(), story);
+        }
         v
     }
 

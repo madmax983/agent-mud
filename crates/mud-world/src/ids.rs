@@ -67,6 +67,14 @@ string_id!(
     /// An entry of a pack's lorebook, `lore.toml` (ADR 0020).
     LoreId
 );
+string_id!(
+    /// A story arc of a pack, `arcs.toml` (ADR 0025).
+    ArcId
+);
+string_id!(
+    /// A beat of a story arc (ADR 0025).
+    BeatId
+);
 
 /// One item instance in the world.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
