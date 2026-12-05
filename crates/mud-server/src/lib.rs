@@ -7,6 +7,7 @@
 //! thinks.
 
 pub mod account_cli;
+pub mod card_cli;
 pub mod config;
 pub mod limits;
 pub mod logging;

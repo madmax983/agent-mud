@@ -52,6 +52,21 @@ Restore `world.db` to a point, then replay the events archive.
   read-only until `--apply`, that reports how far the archive covers and
   where a replay would diverge.
 
+## Card revisions by the Steward
+
+ADR 0018 lets a mind revise its own card at run time (owner, 2026-12-04).
+
+- **What it would do.** A mind proposes a revision with a tool: one card
+  list, the lines to add or drop, and a reason. The Steward stores it in
+  `world.db` as an intent, runs the text guard (the bounds of ADR 0018, no
+  relationship outside the cast, a daily cap), then the council. An
+  accepted revision becomes the card overlay of that mind, which
+  `persona_prompt` renders over the pack's card. The observer shows each
+  revision, and the owner can roll a mind back to its pack card.
+- **Why the Steward.** The proposal carries text a model wrote from play,
+  as ADR 0016's free overlays do, so it takes the same guard, council and
+  veto.
+
 ## Upstream littleguy asks
 
 The autonomy work (ADR 0015, ADR 0016) asks littleguy for these, as
@@ -96,6 +111,11 @@ lands.
   `lg features` command that lists the config sections and keys the
   build reads. Then the MUD checks before it writes a config, and drops
   the log parse.
+- **Open: seed memories as episodes (ask 19).** A card's `memories`
+  (ADR 0018) are prompt text today. The ask: an owner request that writes
+  an episode into an agent's memory graph, with an idempotency key, so the
+  supervisor seeds them once at a mind's first start and the prompt drops
+  them.
 - **Open:** a ledger row for the proposer (ask 1), `[refine] parts` (2),
   a guardrails ceiling (3), provenance of a web move (4), idempotency keys
   (5), a loop probe (6), goal fields (7), a decide reason (8), tick pause

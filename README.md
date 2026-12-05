@@ -291,6 +291,23 @@ https `public_url` without `trusted_proxies`, and warns about cleartext
 binds. Logs never include WebSocket frames: the `tungstenite` targets stay
 at INFO whatever `MUD_LOG` says.
 
+## Character cards
+
+A persistent mind gets a card beside its persona (ADR 0018):
+`[cast.<id>.card]` in `cast.toml`, with `voice`, `wants`, `fears`,
+`secrets`, `relationships` and `memories`. The card goes into the mind's
+prompt and never into a view. You, or an AI, write it; `mud check`
+validates it either way. To start from a community
+card (V1, V2 or V3, PNG or JSON), draft an entry and review it:
+
+```sh
+mud card import brann.png --id brann   # prints a draft cast entry; writes nothing
+```
+
+The draft lists what it left out, such as greetings and a lorebook. Add
+the room, kind, goal and mind, then paste it into the pack's `cast.toml`
+and run `mud check`.
+
 ## Real minds
 
 Copy [`mud.toml.example`](mud.toml.example) to `mud.toml` and pick a runtime
