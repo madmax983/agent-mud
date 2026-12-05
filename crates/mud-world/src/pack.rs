@@ -1192,11 +1192,19 @@ impl WorldPack {
     /// persona, then its card (ADR 0018). Empty for an unknown id.
     #[must_use]
     pub fn persona_prompt(&self, id: &EntityId) -> String {
+        self.persona_prompt_with(id, &[])
+    }
+
+    /// [`Self::persona_prompt`] with the card revised by `edits`, in order
+    /// (ADR 0019).
+    #[must_use]
+    pub fn persona_prompt_with(&self, id: &EntityId, edits: &[crate::card::CardEdit]) -> String {
         let Some(c) = self.cast.get(id) else {
             return String::new();
         };
         let card = c
             .card
+            .revised(edits)
             .render(|e| self.cast.get(e).map(|other| other.name.clone()));
         match (c.persona.trim().is_empty(), card.is_empty()) {
             (_, true) => c.persona.clone(),
@@ -1646,6 +1654,30 @@ fn room_check(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn persona_prompt_with_renders_revisions_over_the_pack_card() {
+        use crate::card::{CardEdit, CardList};
+        let pack = WorldPack::crypt_v01().unwrap();
+        let torin = EntityId::from("torin");
+        assert_eq!(
+            pack.persona_prompt_with(&torin, &[]),
+            pack.persona_prompt(&torin)
+        );
+        let edits = [CardEdit {
+            list: CardList::Fears,
+            drop: vec!["A cold forge.".into()],
+            add: vec!["An empty ore bin.".into()],
+        }];
+        let text = pack.persona_prompt_with(&torin, &edits);
+        assert!(text.contains("An empty ore bin."), "{text}");
+        assert!(!text.contains("A cold forge."), "{text}");
+        assert!(text.starts_with(&pack.cast[&torin].persona), "{text}");
+        assert_eq!(
+            pack.persona_prompt_with(&EntityId::from("nobody"), &edits),
+            ""
+        );
+    }
 
     #[test]
     fn the_shipped_pack_loads_and_has_thirteen_rooms() {

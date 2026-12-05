@@ -743,6 +743,11 @@ impl LittleguySection {
             s.max_council_votes_per_day
         );
         ensure!(
+            s.max_card_accepts_per_day <= 24,
+            "[littleguy.steward] max_card_accepts_per_day must be 0 to 24, not {}",
+            s.max_card_accepts_per_day
+        );
+        ensure!(
             s.every_secs >= 1 && s.owner_timeout_secs >= 1 && s.max_intent_tries >= 1,
             "[littleguy.steward] every_secs, owner_timeout_secs and max_intent_tries must be at least 1"
         );
@@ -1413,6 +1418,9 @@ mod tests {
         assert!(bad(&|s| s.steward.council_temperature = 0.0).contains("council_temperature"));
         assert!(
             bad(&|s| s.steward.max_council_votes_per_day = 0).contains("max_council_votes_per_day")
+        );
+        assert!(
+            bad(&|s| s.steward.max_card_accepts_per_day = 25).contains("max_card_accepts_per_day")
         );
         assert!(bad(&|s| s.steward.every_secs = 0).contains("every_secs"));
         assert!(bad(&|s| s.steward.title_chars = 0).contains("title_chars"));

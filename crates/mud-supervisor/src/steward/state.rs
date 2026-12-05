@@ -145,6 +145,8 @@ pub enum DeclinedKind {
     Goal,
     /// A free-text overlay the council declined (ADR 0016).
     Overlay,
+    /// A card revision declined (ADR 0019).
+    Card,
 }
 
 /// A declined text, by digest.
@@ -566,6 +568,100 @@ impl OverlayRow {
     }
 }
 
+/// The most card revisions a row keeps pending; a new one past it is
+/// declined at once.
+pub const CARD_PENDING_CAP: usize = 6;
+
+/// The most rolled-back revision digests a row keeps; the oldest go first.
+pub const CARD_VETOED_CAP: usize = 64;
+
+/// One card revision an agent proposed (ADR 0019): its own text, data
+/// only, kept as the agent wrote it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CardProposal {
+    /// Its number in this row.
+    pub id: u64,
+    /// The revision.
+    pub edit: mud_world::card::CardEdit,
+    /// Why, in the agent's words.
+    pub reason: String,
+    /// When it was asked, by the game clock.
+    pub at_ms: u64,
+}
+
+impl CardProposal {
+    /// A digest of the revision, never of its reason: one revision asked
+    /// twice in other words is still one.
+    #[must_use]
+    pub fn digest(&self) -> u64 {
+        let mut text = String::from(self.edit.list.name());
+        for (tag, lines) in [("-", &self.edit.drop), ("+", &self.edit.add)] {
+            for l in lines {
+                text.push('\n');
+                text.push_str(tag);
+                text.push_str(&vet::squash(l));
+            }
+        }
+        vet::title_digest(&text)
+    }
+}
+
+/// The card part of a row (ADR 0019).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct CardRow {
+    /// Revisions waiting for a decision, oldest first, at most
+    /// [`CARD_PENDING_CAP`].
+    pub pending: Vec<CardProposal>,
+    /// The accepted revisions, applied over the pack's card in order.
+    pub accepted: Vec<CardProposal>,
+    /// Accepts reserved today.
+    pub accepts: Accepts,
+    /// The number of the last proposal.
+    pub ids: u64,
+    /// Digests of revisions the owner rolled back, at most
+    /// [`CARD_VETOED_CAP`]: never accepted again.
+    pub vetoed: Vec<u64>,
+}
+
+impl CardRow {
+    /// The accepted revisions, as edits in order.
+    #[must_use]
+    pub fn edits(&self) -> Vec<mud_world::card::CardEdit> {
+        self.accepted.iter().map(|p| p.edit.clone()).collect()
+    }
+
+    /// Adds a proposal; `false` when the pending list is full.
+    pub fn propose(&mut self, edit: mud_world::card::CardEdit, reason: String, at_ms: u64) -> bool {
+        if self.pending.len() >= CARD_PENDING_CAP {
+            return false;
+        }
+        self.ids = self.ids.saturating_add(1);
+        self.pending.push(CardProposal {
+            id: self.ids,
+            edit,
+            reason,
+            at_ms,
+        });
+        true
+    }
+
+    /// The owner's roll back: every accepted revision goes, and none of
+    /// them is accepted again.
+    pub fn roll_back(&mut self) -> usize {
+        let gone = std::mem::take(&mut self.accepted);
+        for p in &gone {
+            let d = p.digest();
+            if !self.vetoed.contains(&d) {
+                self.vetoed.push(d);
+            }
+        }
+        let over = self.vetoed.len().saturating_sub(CARD_VETOED_CAP);
+        self.vetoed.drain(..over);
+        gone.len()
+    }
+}
+
 /// The Steward's row of one entity.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -593,6 +689,8 @@ pub struct StewardRow {
     pub vetoed: Vec<u64>,
     /// The overlays.
     pub overlay: OverlayRow,
+    /// The card revisions (ADR 0019).
+    pub card: CardRow,
 }
 
 impl StewardRow {
@@ -615,6 +713,20 @@ impl StewardRow {
         self.declined
             .iter()
             .any(|d| d.digest == digest && d.kind == DeclinedKind::Overlay)
+    }
+
+    /// Whether a card revision of `digest` was declined.
+    #[must_use]
+    pub fn card_declined(&self, digest: u64) -> bool {
+        self.declined
+            .iter()
+            .any(|d| d.digest == digest && d.kind == DeclinedKind::Card)
+    }
+
+    /// Adds a declined card revision; the oldest go past
+    /// [`DECLINED_CAP`].
+    pub fn decline_card(&mut self, digest: u64) {
+        self.push_declined(digest, DeclinedKind::Card);
     }
 
     /// Adds a free text the council declined; the oldest go past

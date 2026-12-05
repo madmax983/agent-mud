@@ -520,6 +520,9 @@ async fn harvest_db_history_is_bounded() {
         most <= i64::try_from(history.ops_per_run).unwrap() * 16,
         "each run stays bounded: {most} events"
     );
+    // The worker task holds `harvest.db.lock` until it ends. A drop ends
+    // it later, so `close` waits for it before the store opens again.
+    mind.close().await;
     drop(mind);
 
     let mut rt = SqliteRuntime::open(&db).unwrap();

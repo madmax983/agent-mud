@@ -45,7 +45,8 @@ use rmcp::transport::streamable_http_server::session::local::LocalSessionManager
 pub use gate::{CommandGate, DirectGate, NoWakes, WakeBooker};
 pub use rmcp::transport::streamable_http_server::StreamableHttpServerConfig;
 pub use server::{
-    CANCEL_WAKE, COMMAND, DEFAULT_EVENTS, EVENTS, LOOK, MAX_EVENTS, SHEET, TOOLS, WAKE_ME,
+    CANCEL_WAKE, COMMAND, DEFAULT_EVENTS, EVENTS, LOOK, MAX_EVENTS, REVISE_CARD, SHEET, TOOLS,
+    WAKE_ME,
 };
 pub use tokens::{TokenError, TokenRegistry};
 

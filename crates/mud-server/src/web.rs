@@ -121,6 +121,7 @@ pub fn routes() -> Vec<autumn_web::Route> {
         scripts_reload,
         scripts_memory_reset,
         macro_tick,
+        card_rollback,
         healthz,
         terminal_js,
         observer_js
@@ -736,7 +737,13 @@ async fn observer_entities(State(state): State<AppState>, Query(q): Query<Admin>
                         } @else { span.muted { "never" } }
                     }
                     td { (e["goal"].as_str().unwrap_or("")) }
-                    td { (autonomy_cell(&e["autonomy"])) }
+                    td { (autonomy_cell(&e["autonomy"]))
+                        @if !e["autonomy"]["card"]["accepted"].as_array().is_none_or(Vec::is_empty) {
+                            form hx-post=(format!("/observer/card/{}/rollback?token={token}", url_escape(e["id"].as_str().unwrap_or("")))) hx-swap="none" {
+                                button type="submit" { "roll back card" }
+                            }
+                        }
+                    }
                     td { (e["macro_ticks"]) br;
                         form hx-post=(format!("/observer/macro-tick/{}?token={token}", url_escape(e["id"].as_str().unwrap_or("")))) hx-swap="none" {
                             button type="submit" { "tick" }
@@ -796,6 +803,7 @@ fn autonomy_cell(a: &Value) -> Markup {
             @if let Some(i) = a["intent"].as_str() { br; span.soft { "sending: " (i) } }
             @for off in a["off"].as_array().into_iter().flatten() { br; span.muted { "off: " (off.as_str().unwrap_or("")) } }
             @if a["overlay"].is_object() { (overlay_lines(&a["overlay"])) }
+            @if a["card"].is_object() { (card_lines(&a["card"])) }
         } @else {
             span.muted { "—" }
         }
@@ -845,6 +853,39 @@ fn overlay_lines(o: &Value) -> Markup {
             @let line = format!("v{} {}: {}", c["version"], c["label"].as_str().unwrap_or(""), c["text"].as_str().unwrap_or(""));
             @if c["active"] == true { span { (line) " (active)" } } @else { span.muted { (line) } }
         }
+    }
+}
+
+/// The card revisions of one agent (ADR 0019): the accepted ones, which
+/// its persona holds now, and the pending ones. Each line is the agent's
+/// own text; maud escapes it. The "roll back card" button beside it is
+/// the owner veto.
+fn card_lines(c: &Value) -> Markup {
+    let line = |r: &Value| {
+        let list = |k: &str| -> String {
+            r[k].as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(Value::as_str)
+                .collect::<Vec<_>>()
+                .join(" | ")
+        };
+        let mut out = format!("#{} {}:", r["id"], r["list"].as_str().unwrap_or(""));
+        let (drop, add) = (list("drop"), list("add"));
+        if !drop.is_empty() {
+            out.push_str(" - ");
+            out.push_str(&drop);
+        }
+        if !add.is_empty() {
+            out.push_str(" + ");
+            out.push_str(&add);
+        }
+        out
+    };
+    let rows = |k: &str| c[k].as_array().cloned().unwrap_or_default();
+    html! {
+        @for r in rows("accepted") { br; span.soft { "card " (line(&r)) } }
+        @for r in rows("pending") { br; span.muted { "card proposed " (line(&r)) } }
     }
 }
 
@@ -1011,6 +1052,29 @@ async fn macro_tick(
     };
     let note = app.sup.fire_macro_tick(&EntityId::new(id));
     Json(note).into_response()
+}
+
+/// The owner veto on card revisions (ADR 0019): drops every accepted
+/// revision, so the persona is the pack's card again. Each dropped
+/// revision is vetoed, so the mind cannot propose it again.
+#[post("/observer/card/{id}/rollback")]
+async fn card_rollback(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    Query(q): Query<Admin>,
+) -> Response {
+    let Some(app) = mud(&state).filter(|m| m.admin(q.token.as_deref())) else {
+        return forbidden();
+    };
+    let Some(steward) = app.steward.as_ref() else {
+        return (StatusCode::NOT_FOUND, "no steward on this server").into_response();
+    };
+    let entity = EntityId::new(id);
+    let gone = steward.roll_back_card(&entity).await;
+    gone.map_or_else(
+        || (StatusCode::NOT_FOUND, "no card revisions for that entity").into_response(),
+        |n| Json(json!({ "ok": true, "entity": entity, "rolled_back": n })).into_response(),
+    )
 }
 
 /// One feed line. The JSON carries agent and player text (goal titles,

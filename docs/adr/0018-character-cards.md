@@ -21,7 +21,7 @@ decided two things on 2026-12-04:
   owner first chose human-only authorship, then changed it the same day.)
 - A mind may revise its own card at run time, through the Steward: its
   guard, then its council, with the owner's veto, as for goals and refine
-  overlays (ADR 0015). That is a later milestone (see the roadmap).
+  overlays (ADR 0015). ADR 0019 builds it.
 
 ## Decision
 

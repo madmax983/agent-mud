@@ -211,6 +211,14 @@ impl mud_supervisor::steward::OwnedDaemons for Counted {
     fn is_quiet(&self, _: &mud_world::EntityId) -> bool {
         false
     }
+
+    fn set_persona<'a>(
+        &'a self,
+        _: &'a mud_world::EntityId,
+        _: String,
+    ) -> mud_supervisor::mind::BoxFuture<'a, Result<(), mud_supervisor::mind::MindError>> {
+        Box::pin(std::future::ready(Ok(())))
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]

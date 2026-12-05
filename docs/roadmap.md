@@ -54,18 +54,11 @@ Restore `world.db` to a point, then replay the events archive.
 
 ## Card revisions by the Steward
 
-ADR 0018 lets a mind revise its own card at run time (owner, 2026-12-04).
-
-- **What it would do.** A mind proposes a revision with a tool: one card
-  list, the lines to add or drop, and a reason. The Steward stores it in
-  `world.db` as an intent, runs the text guard (the bounds of ADR 0018, no
-  relationship outside the cast, a daily cap), then the council. An
-  accepted revision becomes the card overlay of that mind, which
-  `persona_prompt` renders over the pack's card. The observer shows each
-  revision, and the owner can roll a mind back to its pack card.
-- **Why the Steward.** The proposal carries text a model wrote from play,
-  as ADR 0016's free overlays do, so it takes the same guard, council and
-  veto.
+Built in [ADR 0019](adr/0019-card-revisions-by-the-steward.md). A mind
+asks with `mud_revise_card`; the Steward guards it, decides it with the
+goal kernel and its council, writes it to the row, and sends the revised
+persona to the daemon. The observer shows each revision and rolls a mind
+back to its pack card.
 
 ## Upstream littleguy asks
 

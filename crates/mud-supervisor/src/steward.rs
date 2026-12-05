@@ -34,6 +34,7 @@
 //! agent's next wake. The Steward holds no supervisor lock across a `Game`
 //! call or a socket call; it reads the game clock only.
 
+mod cards;
 pub mod council;
 #[cfg(test)]
 pub(crate) mod fake;
@@ -87,6 +88,14 @@ pub trait OwnedDaemons: Send + Sync + std::fmt::Debug {
     ) -> BoxFuture<'a, Result<(), MindError>>;
     /// Whether its config is quiet now.
     fn is_quiet(&self, entity: &EntityId) -> bool;
+    /// Sets the persona text to `text`, revised by the card revisions the
+    /// Steward accepted (ADR 0019), and rewrites a running daemon's
+    /// config; the Steward then sends `reload`.
+    fn set_persona<'a>(
+        &'a self,
+        entity: &'a EntityId,
+        text: String,
+    ) -> BoxFuture<'a, Result<(), MindError>>;
 }
 
 /// `[littleguy.steward]`.
@@ -175,6 +184,10 @@ pub struct StewardConfig {
     /// The operator menu (`[[littleguy.steward.guardrail]]`); empty uses
     /// [`vet::default_menu`].
     pub guardrail: Vec<Snippet>,
+    /// Whether agents may revise their own cards (ADR 0019).
+    pub card_revisions: bool,
+    /// Card revisions accepted per entity per game-clock day at most.
+    pub max_card_accepts_per_day: u32,
 }
 
 impl Default for StewardConfig {
@@ -216,6 +229,8 @@ impl Default for StewardConfig {
             refine_deny_stems: Vec::new(),
             resume_refine: Vec::new(),
             guardrail: Vec::new(),
+            card_revisions: true,
+            max_card_accepts_per_day: 1,
         }
     }
 }
@@ -316,6 +331,31 @@ pub struct AutonomyView {
     pub quiet: bool,
     /// The open intent's action, if any.
     pub intent: Option<String>,
+    /// The card revisions, when they are on (ADR 0019).
+    pub card: Option<CardView>,
+}
+
+/// The card revisions of one agent as the observer shows them.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CardView {
+    /// The accepted revisions, in the order they apply. Each line is the
+    /// agent's own text: the observer escapes it.
+    pub accepted: Vec<CardLine>,
+    /// Revisions waiting for a decision.
+    pub pending: Vec<CardLine>,
+}
+
+/// One card revision on the observer.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CardLine {
+    /// Its number.
+    pub id: u64,
+    /// The list it revises.
+    pub list: String,
+    /// The lines it drops.
+    pub drop: Vec<String>,
+    /// The lines it adds.
+    pub add: Vec<String>,
 }
 
 /// The overlays of one agent as the observer shows them.
@@ -429,6 +469,10 @@ struct Run {
     checked: Option<u32>,
     /// A quiet or loud rewrite whose `reload` got no answer yet.
     reload_owed: bool,
+    /// The daemon got a persona with card revisions since this boot
+    /// (ADR 0019). A daemon starts with the pack's persona, so a row with
+    /// no revisions owes no rewrite until this is set.
+    card_synced: bool,
     /// The row changed since it was last written.
     dirty: bool,
     /// What the daemon of `checked` showed of its lg build, and the
@@ -553,6 +597,9 @@ impl Steward {
             })
             .collect();
         resume_refine(&sup, &cfg, boot, &mut runs);
+        if cfg.card_revisions {
+            sup.open_card_desk(daemons.iter().flat_map(|d| d.entities()));
+        }
         Arc::new(Self {
             sup,
             daemons,
@@ -692,6 +739,10 @@ impl Steward {
         let mut runs = self.runs.lock().await;
         for (entity, d) in todo {
             let Some(socket) = d.running_socket(&entity).await else {
+                // A daemon that starts later renders the revised card.
+                if let Some(run) = runs.get_mut(&entity) {
+                    self.sync_persona(&*d, &entity, run, false).await;
+                }
                 continue;
             };
             let run = runs.entry(entity.clone()).or_default();
@@ -712,6 +763,7 @@ impl Steward {
             .sup
             .budget_of(e)
             .map_or(BudgetLevel::Normal, |(level, _)| level);
+        self.cards(d, e, run, now, level, true).await;
         self.quiet(d, e, socket, level, run).await;
         let key = d.start_key(e).await;
         if key.is_some() && key != run.checked {
@@ -771,6 +823,7 @@ impl Steward {
         }
         view.notes = self.read_notes(socket, &mut view).await;
         view.intent = run.row.intent.as_ref().map(|i| i.action.name().to_owned());
+        view.card = self.cfg.card_revisions.then(|| cards::view(&run.row.card));
         self.sup.set_autonomy(e, view);
         if run.dirty {
             self.write(e, run, false);
@@ -1543,6 +1596,8 @@ fn goal_view(g: &GoalEntry) -> GoalView {
     }
 }
 
+#[cfg(test)]
+mod cards_tests;
 #[cfg(test)]
 mod free_tests;
 #[cfg(test)]

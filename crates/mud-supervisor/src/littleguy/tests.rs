@@ -133,7 +133,13 @@ fn the_mud_server_is_split_by_effect() {
     assert_eq!(world["effect"].as_str(), Some("internal"));
     assert_eq!(
         tools(world),
-        ["mud_look", "mud_sheet", "mud_wake_me", "mud_cancel_wake"]
+        [
+            "mud_look",
+            "mud_sheet",
+            "mud_wake_me",
+            "mud_cancel_wake",
+            "mud_revise_card"
+        ]
     );
     assert_eq!(mud["id"].as_str(), Some("mud"));
     assert_eq!(mud["effect"].as_str(), Some("write"));
@@ -351,6 +357,55 @@ async fn a_quiet_config_drops_the_heartbeat_and_memory_and_keeps_the_port() {
     );
     assert_eq!(mind.brief(&torin).unwrap().goal, "Get ore.");
     assert!(mind.brief(&EntityId::from("nobody")).is_none());
+    mind.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_revised_persona_is_rendered_and_kept_for_later_starts() {
+    let dir = tempfile::tempdir().unwrap();
+    let cfg = LittleguyConfig {
+        data_dir: dir.path().to_path_buf(),
+        ..LittleguyConfig::default()
+    };
+    let torin = EntityId::from("torin");
+    let mind = LittleguyMind::new(cfg, HashMap::from([(torin.clone(), persona())]));
+    // Before any start: kept, nothing written.
+    mind.set_persona(&torin, "Torin fears an empty ore bin.".into())
+        .await
+        .unwrap();
+    assert!(!mind.config_path(&torin).exists());
+    assert_eq!(
+        mind.brief(&torin).unwrap().persona,
+        "Torin fears an empty ore bin."
+    );
+    std::fs::create_dir_all(mind.entity_dir(&torin)).unwrap();
+    let sock = dir.path().join("fake.sock");
+    mind.daemons.lock().await.insert(
+        torin.clone(),
+        Daemon {
+            child: stand_in(&sock).await,
+            socket: sock.clone(),
+            ui_port: 4998,
+            approvals: ApprovalCheck::Off,
+        },
+    );
+    mind.set_persona(&torin, "Torin <b>hums</b> at the forge.".into())
+        .await
+        .unwrap();
+    let v: toml::Table =
+        toml::from_str(&std::fs::read_to_string(mind.config_path(&torin)).unwrap()).unwrap();
+    let system = v["system"].as_str().unwrap();
+    assert!(
+        system.contains("Torin <b>hums</b> at the forge."),
+        "{system}"
+    );
+    assert!(!system.contains("empty ore bin"), "{system}");
+    assert_eq!(v["ui"]["bind"].as_str(), Some("127.0.0.1:4998"));
+    assert!(
+        mind.set_persona(&EntityId::from("nobody"), "x".into())
+            .await
+            .is_err()
+    );
     mind.shutdown().await;
 }
 

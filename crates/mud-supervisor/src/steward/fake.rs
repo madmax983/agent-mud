@@ -801,6 +801,8 @@ pub struct FakeDaemons {
     personas: BTreeMap<EntityId, Persona>,
     pub running: Mutex<BTreeSet<EntityId>>,
     pub quiet: Mutex<BTreeSet<EntityId>>,
+    /// Persona texts the Steward set (ADR 0019).
+    pub revised: Mutex<BTreeMap<EntityId, String>>,
     /// What the next settle of each entity returns (then nothing).
     pub owed: Mutex<BTreeMap<EntityId, Usage>>,
     pub settles: AtomicUsize,
@@ -838,6 +840,7 @@ impl FakeDaemons {
             personas,
             running: Mutex::new(running),
             quiet: Mutex::new(BTreeSet::new()),
+            revised: Mutex::new(BTreeMap::new()),
             owed: Mutex::new(BTreeMap::new()),
             settles: AtomicUsize::new(0),
             start_key: Mutex::new(100),
@@ -875,7 +878,20 @@ impl OwnedDaemons for FakeDaemons {
     }
 
     fn brief(&self, entity: &EntityId) -> Option<PersonaText> {
-        self.personas.get(entity).map(Persona::text)
+        let mut text = self.personas.get(entity).map(Persona::text)?;
+        if let Some(p) = self.revised.lock().unwrap().get(entity) {
+            text.persona.clone_from(p);
+        }
+        Some(text)
+    }
+
+    fn set_persona<'a>(
+        &'a self,
+        entity: &'a EntityId,
+        text: String,
+    ) -> BoxFuture<'a, Result<(), MindError>> {
+        self.revised.lock().unwrap().insert(entity.clone(), text);
+        Box::pin(std::future::ready(Ok(())))
     }
 
     fn settle<'a>(&'a self, entity: &'a EntityId, _now_ms: u64) -> BoxFuture<'a, Usage> {

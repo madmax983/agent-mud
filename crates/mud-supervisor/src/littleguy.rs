@@ -52,9 +52,15 @@ use owner::{OwnerRequest, OwnerResponse};
 /// unread.
 pub const LG_MAX_LINE_BYTES: usize = 64 * 1024 - 1;
 
-/// The tools of the `world` server: reads and wakes, which a quiet tick
-/// may use.
-pub const WORLD_TOOLS: [&str; 4] = ["mud_look", "mud_sheet", "mud_wake_me", "mud_cancel_wake"];
+/// The tools of the `world` server: reads, wakes and card asks (ADR
+/// 0019), which a quiet tick may use: none changes the world.
+pub const WORLD_TOOLS: [&str; 5] = [
+    "mud_look",
+    "mud_sheet",
+    "mud_wake_me",
+    "mud_cancel_wake",
+    "mud_revise_card",
+];
 
 /// The tools of the `mud` server: effect write, attended chats only.
 pub const MUD_TOOLS: [&str; 2] = ["mud_events", "mud_command"];
@@ -788,6 +794,8 @@ pub struct LittleguyMind {
     meters: std::sync::Mutex<HashMap<EntityId, Arc<LedgerMeter>>>,
     /// The entities whose config is rendered quiet ([`render_config`]).
     quiet: std::sync::Mutex<BTreeSet<EntityId>>,
+    /// Persona texts the Steward revised (ADR 0019), over `personas`.
+    revised: std::sync::Mutex<HashMap<EntityId, String>>,
     /// Set by [`LittleguyMind::shutdown`]: no daemon starts after it.
     closed: std::sync::atomic::AtomicBool,
     /// Ops still read after their wake (see [`chat_charged`]).
@@ -815,10 +823,59 @@ impl LittleguyMind {
             daemons: Mutex::new(HashMap::new()),
             meters: std::sync::Mutex::new(HashMap::new()),
             quiet: std::sync::Mutex::new(BTreeSet::new()),
+            revised: std::sync::Mutex::new(HashMap::new()),
             closed: std::sync::atomic::AtomicBool::new(false),
             in_flight: InFlight::default(),
             notices: std::sync::Mutex::new(Vec::new()),
         }
+    }
+
+    /// The persona of `entity`, with the Steward's revised text if any.
+    fn persona(&self, entity: &EntityId) -> Option<Persona> {
+        let mut p = self.personas.get(entity)?.clone();
+        if let Some(text) = self
+            .revised
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .get(entity)
+        {
+            p.persona.clone_from(text);
+        }
+        Some(p)
+    }
+
+    /// Sets `entity`'s persona text to `text` (ADR 0019) and rewrites a
+    /// running daemon's config; the Steward then sends `reload`. A daemon
+    /// that starts later renders it too.
+    ///
+    /// # Errors
+    /// The entity is not this mind's, or the config could not be written.
+    pub async fn set_persona(&self, entity: &EntityId, text: String) -> Result<(), MindError> {
+        if !self.personas.contains_key(entity) {
+            return Err(MindError::Unavailable(format!("no persona for {entity}")));
+        }
+        // Under the daemons lock, as `set_quiet`: a start renders the same
+        // text, and two writes never land out of order.
+        let daemons = self.daemons.lock().await;
+        self.revised
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .insert(entity.clone(), text);
+        let Some(ui_port) = daemons.get(entity).map(|d| d.ui_port) else {
+            return Ok(());
+        };
+        let Some(persona) = self.persona(entity) else {
+            return Ok(());
+        };
+        let path = self.config_path(entity);
+        let lacks = compat::lacks(&compat::resolve_bin(&self.cfg.bin));
+        let quiet = self.is_quiet(entity);
+        let written = write_config(
+            &path,
+            &render_config_without(&self.cfg, &persona.text(), ui_port, quiet, &lacks),
+        );
+        drop(daemons);
+        written.map_err(|e| MindError::Unavailable(format!("{}: {e}", path.display())))
     }
 
     /// The ledger meter of `entity`'s daemon.
@@ -869,8 +926,7 @@ impl LittleguyMind {
             daemons.remove(entity);
         }
         let persona = self
-            .personas
-            .get(entity)
+            .persona(entity)
             .ok_or_else(|| MindError::Unavailable(format!("no persona for {entity}")))?;
         let dir = self.entity_dir(entity);
         let io = |e: std::io::Error| MindError::Unavailable(format!("{}: {e}", dir.display()));
@@ -893,7 +949,7 @@ impl LittleguyMind {
                 &compat::lacks(&bin),
             );
             write_config(&config, &text).map_err(io)?;
-            let status = match self.start(entity, persona, &dir, &config, &socket).await? {
+            let status = match self.start(entity, &persona, &dir, &config, &socket).await? {
                 Started::Running(child) => {
                     let approvals = check_approvals(entity, &socket).await;
                     daemons.insert(
@@ -1061,7 +1117,7 @@ impl LittleguyMind {
     /// The author's text of `entity`'s persona, with no token.
     #[must_use]
     pub fn brief(&self, entity: &EntityId) -> Option<PersonaText> {
-        self.personas.get(entity).map(Persona::text)
+        self.persona(entity).as_ref().map(Persona::text)
     }
 
     /// Whether `entity`'s config is rendered quiet.
@@ -1085,8 +1141,7 @@ impl LittleguyMind {
     /// The entity is not this mind's, or the file cannot be written.
     pub async fn set_quiet(&self, entity: &EntityId, quiet: bool) -> Result<(), MindError> {
         let persona = self
-            .personas
-            .get(entity)
+            .persona(entity)
             .ok_or_else(|| MindError::Unavailable(format!("no persona for {entity}")))?;
         // Under the daemons lock, through the write: a start renders the
         // same flag, and two calls never write out of order.
@@ -1210,6 +1265,14 @@ impl crate::steward::OwnedDaemons for LittleguyMind {
 
     fn is_quiet(&self, entity: &EntityId) -> bool {
         Self::is_quiet(self, entity)
+    }
+
+    fn set_persona<'a>(
+        &'a self,
+        entity: &'a EntityId,
+        text: String,
+    ) -> BoxFuture<'a, Result<(), MindError>> {
+        Box::pin(Self::set_persona(self, entity, text))
     }
 }
 

@@ -308,6 +308,15 @@ The draft lists what it left out, such as greetings and a lorebook. Add
 the room, kind, goal and mind, then paste it into the pack's `cast.toml`
 and run `mud check`.
 
+A littleguy mind may also revise its own card as play changes it (ADR
+0019). It calls `mud_revise_card` to drop or add up to three lines of one
+list. The Steward checks the text, asks its council, and accepts at most
+`max_card_accepts_per_day` (default 1) per game day. An accepted revision
+goes into the mind's persona from its next message; the pack's
+`cast.toml` never changes. The observer lists each revision, and its
+"roll back card" button drops them all for good. Set
+`card_revisions = false` under `[littleguy.steward]` to turn it off.
+
 ## Real minds
 
 Copy [`mud.toml.example`](mud.toml.example) to `mud.toml` and pick a runtime

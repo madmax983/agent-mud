@@ -34,6 +34,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use mud_world::card::CardEdit;
 use mud_world::pack::Tier;
 use mud_world::side::{
     BookingRow, EntityRow, MacroRow, PlanRow, SideState, macro_consume, macro_queue,
@@ -297,6 +298,27 @@ struct EntityState {
     wakes: u64,
 }
 
+/// The most revisions one entity may have queued for the Steward.
+pub const MAX_QUEUED_CARD_REVISIONS: usize = 3;
+
+/// One card revision an agent asked for, not yet taken by the Steward.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct QueuedRevision {
+    /// The revision.
+    pub edit: CardEdit,
+    /// Why, in the agent's words: data only.
+    pub reason: String,
+    /// When it was asked, by the game clock.
+    pub at_ms: u64,
+}
+
+/// The card desk of ADR 0019.
+#[derive(Debug, Default)]
+struct CardDesk {
+    open: HashSet<EntityId>,
+    queued: HashMap<EntityId, Vec<QueuedRevision>>,
+}
+
 /// The supervisor.
 ///
 /// Lock order: `world → (router | state | wakebook, one at a time) → store
@@ -338,6 +360,9 @@ pub struct Supervisor {
     autonomy: Mutex<HashMap<EntityId, AutonomyView>>,
     /// The Steward's notes to each agent, for its next wake (a leaf lock).
     steward_notes: Mutex<HashMap<EntityId, Vec<StewardNote>>>,
+    /// The card desk (ADR 0019): the entities whose revisions the Steward
+    /// takes, and each one's revisions not yet taken (a leaf lock).
+    card_desk: Mutex<CardDesk>,
     /// Every wake and retention job [`Supervisor::step`] starts, so the
     /// shutdown can wait for them ([`Supervisor::drain`]) before the
     /// store closes.
@@ -449,6 +474,7 @@ impl Supervisor {
             boot_report: Mutex::new(Vec::new()),
             autonomy: Mutex::new(HashMap::new()),
             steward_notes: Mutex::new(HashMap::new()),
+            card_desk: Mutex::new(CardDesk::default()),
             tasks: TaskTracker::new(),
         })
     }
@@ -787,6 +813,46 @@ impl Supervisor {
             return crate::mind::no_wakes();
         }
         crate::mind::cancel_wake(&self.wakes, entity, id)
+    }
+
+    /// Opens the card desk to `entities`: the Steward takes their
+    /// revisions (ADR 0019). Every other caller is answered `no_card`.
+    pub fn open_card_desk(&self, entities: impl IntoIterator<Item = EntityId>) {
+        lock(&self.card_desk).open.extend(entities);
+    }
+
+    /// `mud_revise_card` for `entity`: queues the revision for the
+    /// Steward, at most [`MAX_QUEUED_CARD_REVISIONS`] at once. A full queue
+    /// refuses a new one; nothing is dropped unseen. The queue is memory
+    /// only: a revision still queued at a restart is lost, and the answer
+    /// says it waits on the Steward, not that it is kept.
+    #[must_use]
+    pub fn revise_card(&self, entity: &EntityId, edit: &CardEdit, reason: &str) -> Value {
+        let mut desk = lock(&self.card_desk);
+        if !desk.open.contains(entity) {
+            return json!({ "ok": false, "error_code": "no_card", "error": "only a character the Steward keeps can revise its card" });
+        }
+        let q = desk.queued.entry(entity.clone()).or_default();
+        if q.len() >= MAX_QUEUED_CARD_REVISIONS {
+            return json!({ "ok": false, "error_code": "card_queue_full", "error": "your earlier revisions still wait on the Steward" });
+        }
+        q.push(QueuedRevision {
+            edit: edit.clone(),
+            reason: reason.to_owned(),
+            at_ms: self.game.now_ms(),
+        });
+        let queued = q.len();
+        drop(desk);
+        json!({ "ok": true, "queued": queued, "note": "The Steward decides later; a wake tells you." })
+    }
+
+    /// Takes `entity`'s queued revisions, oldest first.
+    #[must_use]
+    pub fn take_card_revisions(&self, entity: &EntityId) -> Vec<QueuedRevision> {
+        lock(&self.card_desk)
+            .queued
+            .remove(entity)
+            .unwrap_or_default()
     }
 
     /// The agents that are in the world.

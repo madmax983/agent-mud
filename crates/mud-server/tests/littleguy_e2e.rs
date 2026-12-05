@@ -232,6 +232,7 @@ async fn lg_log_lists_exactly_the_expected_tools() {
         "world__mud_sheet",
         "world__mud_wake_me",
         "world__mud_cancel_wake",
+        "world__mud_revise_card",
         "mud__mud_events",
         "mud__mud_command",
         // lg's plans.
