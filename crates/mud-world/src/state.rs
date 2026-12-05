@@ -96,6 +96,11 @@ pub struct Entity {
     /// are not always symmetric. No view shows it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub came_from: Option<RoomId>,
+    /// How a player describes their own character (ADR 0024). It is
+    /// player text: a view carries it as `untrusted_text`, never in a
+    /// narrative. A cast member has its card instead.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub persona: Option<String>,
 }
 
 #[expect(
@@ -809,6 +814,7 @@ impl WorldState {
             marks: BTreeMap::new(),
             deaths: 0,
             came_from: None,
+            persona: None,
         }
     }
 
@@ -866,6 +872,7 @@ impl WorldState {
             marks: BTreeMap::new(),
             deaths: 0,
             came_from: None,
+            persona: None,
         };
         self.entities.insert(id.clone(), e);
         &self.entities[id]

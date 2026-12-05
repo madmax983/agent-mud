@@ -291,6 +291,36 @@ https `public_url` without `trusted_proxies`, and warns about cleartext
 binds. Logs never include WebSocket frames: the `tungstenite` targets stay
 at INFO whatever `MUD_LOG` says.
 
+## Persona and ooc
+
+A player says who their character is with `persona` (ADR 0024):
+
+```text
+persona A tall courier in a grey coat, never without a ledger.
+persona            # shows it
+persona clear
+```
+
+Others see it when they `examine` you, as your own words. It is at most
+300 characters.
+
+`ooc` talks out of character. Only you see the answers, and the world
+never hears them:
+
+```text
+ooc                    # help
+ooc recap              # the latest events around you
+ooc memories marta     # what Marta remembers of you, once you met her
+ooc how do I trade?    # asks the narrator, when [ooc] model is set
+```
+
+`ooc memories` reads the character's own littleguy memory with no model
+call, and shows only what names you. It needs a littleguy with the
+`recall` request; an older one falls back to its notes. Set `[ooc] model`
+to a `[models]` alias to let players ask the narrator; `max_per_day`
+bounds each player. The observer has the same view at
+`/observer/memories`.
+
 ## Character cards
 
 A persistent mind gets a card beside its persona (ADR 0018):

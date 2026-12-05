@@ -913,6 +913,20 @@ impl Game {
         value
     }
 
+    /// The newest `limit` events that reached `viewer`, oldest first, as
+    /// `viewer`'s views and terminal lines (ADR 0024). Unlike
+    /// [`Game::events`], it moves no read mark: an out-of-character recap
+    /// never changes what a mind is handed next.
+    #[must_use]
+    pub fn recent(&self, viewer: &EntityId, limit: usize) -> Vec<(serde_json::Value, String)> {
+        self.read(|w| {
+            w.recent_for(viewer, limit)
+                .into_iter()
+                .map(|e| (e.view_for(viewer), e.render_line(viewer)))
+                .collect()
+        })
+    }
+
     /// The newest event [`Game::events`] handed `viewer` in this process,
     /// or `Seq(0)`. The supervisor reads it when a wake's mind has really
     /// finished: a waiting wake of the entity no longer carries the events
@@ -1004,6 +1018,33 @@ mod tests {
             game.read_mark(&EntityId::from("marta")),
             Seq(0),
             "each entity has its own"
+        );
+    }
+
+    #[test]
+    fn a_recap_is_the_newest_events_and_moves_no_read_mark() {
+        let game = Game::new(
+            World::new(pack(), 7),
+            None,
+            Arc::new(ManualClock::new(1_000)),
+        );
+        let ada = game.login("ada").unwrap();
+        let bo = game.login("bo").unwrap();
+        for line in ["say one", "say two", "say three"] {
+            assert!(game.execute(&ada, line).ok);
+        }
+        let recap = game.recent(&bo, 2);
+        assert_eq!(recap.len(), 2);
+        assert_eq!(recap[0].0["untrusted_text"], "two");
+        assert_eq!(recap[1].0["untrusted_text"], "three");
+        assert!(recap[1].1.contains("three"), "{}", recap[1].1);
+        assert_eq!(game.read_mark(&bo), Seq(0), "a recap hands nothing out");
+        let far = EntityId::from("marta");
+        assert!(
+            game.recent(&far, 10)
+                .iter()
+                .all(|(v, _)| v["untrusted_text"] != "one"),
+            "only what reached the viewer"
         );
     }
 

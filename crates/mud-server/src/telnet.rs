@@ -216,6 +216,8 @@ pub struct Shared {
     pub sessions: tokio_util::task::TaskTracker,
     /// Cancelled when the server stops: each session ends on it.
     pub shutdown: tokio_util::sync::CancellationToken,
+    /// The out-of-character channel (ADR 0024).
+    pub ooc: Arc<crate::ooc::Ooc>,
 }
 
 async fn handle(stream: TcpStream, from: SocketAddr, shared: Shared) -> std::io::Result<()> {
@@ -269,7 +271,7 @@ async fn handle(stream: TcpStream, from: SocketAddr, shared: Shared) -> std::io:
         peer,
         Transport::Telnet,
     ) {
-        Ok(s) => s,
+        Ok((s, greet)) => (s.with_ooc(Arc::clone(&shared.ooc)), greet),
         Err(e) => {
             w.write_all(format!("{e}. Farewell.\r\n").as_bytes())
                 .await?;

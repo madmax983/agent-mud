@@ -33,6 +33,61 @@ pub struct MudConfig {
     pub accounts: AccountsSection,
     /// zerg, when it hosts minds (ADR 0023).
     pub zerg: ZergSection,
+    /// The out-of-character channel (ADR 0024).
+    pub ooc: OocSection,
+}
+
+/// `[ooc]`: the out-of-character channel (ADR 0024). `ooc help`,
+/// `ooc recap` and `ooc memories <who>` need no model. A question needs
+/// `model`, an alias of `[models]`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct OocSection {
+    /// The `[models]` alias of the narrator that answers questions. Unset:
+    /// no questions, only help, recaps and memories.
+    pub model: Option<String>,
+    /// The questions one player may ask the narrator in a game day (UTC).
+    /// 0 asks none.
+    pub max_per_day: u32,
+    /// The events a recap shows.
+    pub recap_events: usize,
+    /// How long the narrator may take, in ms.
+    pub timeout_ms: u64,
+}
+
+impl Default for OocSection {
+    fn default() -> Self {
+        Self {
+            model: None,
+            max_per_day: 20,
+            recap_events: 12,
+            timeout_ms: 30_000,
+        }
+    }
+}
+
+impl OocSection {
+    /// Checks the section against the model aliases.
+    ///
+    /// # Errors
+    /// `model` names no alias, or a bound is zero where it must not be.
+    pub fn check(&self, models: &BTreeMap<String, ModelConfig>) -> anyhow::Result<()> {
+        if let Some(alias) = &self.model {
+            anyhow::ensure!(
+                models.contains_key(alias),
+                "[ooc] model = {alias:?} names no [models.{alias}]"
+            );
+        }
+        anyhow::ensure!(
+            (1..=100).contains(&self.recap_events),
+            "[ooc] recap_events must be from 1 to 100"
+        );
+        anyhow::ensure!(
+            (1_000..=300_000).contains(&self.timeout_ms),
+            "[ooc] timeout_ms must be from 1000 to 300000"
+        );
+        Ok(())
+    }
 }
 
 /// `[zerg]`: the MUD as a zerg app (ADR 0023). zerg hosts the mind of each
@@ -1989,5 +2044,51 @@ keep = 1"
             toml::from_str("[scripts]\nenabled = false\nallow_runtime_override = false").unwrap();
         assert!(!off.scripts.enabled && !off.scripts.allow_runtime_override);
         assert!(toml::from_str::<MudConfig>("[scripts]\nmax_operations = 5").is_err());
+    }
+
+    #[test]
+    fn the_ooc_section_checks_its_alias_and_bounds() {
+        let models = BTreeMap::from([("flash".to_owned(), model("m"))]);
+        let ok = OocSection::default();
+        assert!(ok.check(&models).is_ok());
+        assert!(
+            ok.check(&BTreeMap::new()).is_ok(),
+            "no model needs no alias"
+        );
+        let named = OocSection {
+            model: Some("flash".into()),
+            ..OocSection::default()
+        };
+        assert!(named.check(&models).is_ok());
+        let e = OocSection {
+            model: Some("nope".into()),
+            ..OocSection::default()
+        }
+        .check(&models)
+        .unwrap_err();
+        assert!(e.to_string().contains("[models.nope]"), "{e}");
+        for bad in [
+            OocSection {
+                recap_events: 0,
+                ..OocSection::default()
+            },
+            OocSection {
+                recap_events: 101,
+                ..OocSection::default()
+            },
+            OocSection {
+                timeout_ms: 999,
+                ..OocSection::default()
+            },
+            OocSection {
+                timeout_ms: 300_001,
+                ..OocSection::default()
+            },
+        ] {
+            assert!(bad.check(&models).is_err(), "{bad:?}");
+        }
+        let parsed: MudConfig = toml::from_str("[ooc]\nmax_per_day = 0").unwrap();
+        assert_eq!(parsed.ooc.max_per_day, 0);
+        assert!(toml::from_str::<MudConfig>("[ooc]\nnarrator = 1").is_err());
     }
 }

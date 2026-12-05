@@ -13,6 +13,7 @@ pub mod limits;
 pub mod logging;
 pub mod login;
 pub mod minds;
+pub mod ooc;
 pub mod session;
 pub mod smoke;
 pub mod telnet;
@@ -28,6 +29,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::Context as _;
+use autumn_plugin_agent::{LlmClient, OpenAiCompatibleClient};
 use autumn_web::app::AppBuilder;
 use autumn_web::config::{AutumnConfig, ConfigError, ConfigLoader, LogConfig, TelemetryConfig};
 use autumn_web::telemetry::{TelemetryGuard, TelemetryInitError, TelemetryProvider};
@@ -225,6 +227,7 @@ pub async fn build(cfg: &MudConfig) -> anyhow::Result<Built> {
     cfg.littleguy.check()?;
     cfg.littleguy.check_steward(&cfg.models)?;
     cfg.minds.harvest.history()?;
+    cfg.ooc.check(&cfg.models)?;
     for w in cfg.plaintext_warnings() {
         tracing::warn!("{w}");
     }
@@ -290,6 +293,11 @@ pub async fn build(cfg: &MudConfig) -> anyhow::Result<Built> {
         sup_cfg,
         restored,
     );
+    let ooc = Arc::new(ooc::Ooc::new(
+        cfg.ooc.clone(),
+        narrator(cfg)?,
+        daemons.clone(),
+    ));
     let steward = steward(cfg, &sup, daemons, steward_rows, game.boot())?;
     let (admin_token, admin_token_generated) =
         admin_token(std::env::var(&cfg.server.admin_token_env).ok())?;
@@ -313,6 +321,7 @@ pub async fn build(cfg: &MudConfig) -> anyhow::Result<Built> {
             public_url: cfg.server.public_url.clone(),
             trusted_proxies: !cfg.server.trusted_proxies.is_empty(),
             sessions: tokio_util::task::TaskTracker::new(),
+            ooc,
         }),
         admin_token_generated,
         tokens,
@@ -320,6 +329,25 @@ pub async fn build(cfg: &MudConfig) -> anyhow::Result<Built> {
         steward,
         step: Duration::from_millis(cfg.supervisor.step_ms.max(10)),
     })
+}
+
+/// The narrator of `[ooc] model`, or `None` with no model set.
+///
+/// # Errors
+/// The alias's key variable is unset, or the client cannot be built.
+fn narrator(cfg: &MudConfig) -> anyhow::Result<Option<Arc<dyn LlmClient>>> {
+    let Some(alias) = &cfg.ooc.model else {
+        return Ok(None);
+    };
+    let m = cfg
+        .models
+        .get(alias)
+        .with_context(|| format!("[ooc] model = {alias:?} names no [models.{alias}]"))?;
+    let key = std::env::var(&m.key_env)
+        .with_context(|| format!("{} is not set ([ooc] model {alias})", m.key_env))?;
+    let client = OpenAiCompatibleClient::new(m.base_url.clone(), m.model.clone(), key)
+        .map_err(|e| anyhow::anyhow!("[ooc] model {alias}: {e}"))?;
+    Ok(Some(Arc::new(client)))
 }
 
 /// The supervisor's settings from `[supervisor]` and the world's seed.
@@ -740,6 +768,7 @@ pub fn telnet_shared(mud: &Mud) -> telnet::Shared {
         timeouts: mud.timeouts,
         sessions: mud.sessions.clone(),
         shutdown: mud.shutdown.clone(),
+        ooc: Arc::clone(&mud.ooc),
     }
 }
 

@@ -155,6 +155,22 @@ fn with_board_posts(narrative: &str, resolution: &serde_json::Value) -> String {
     text
 }
 
+/// The narrative of `examine` or `persona`, with the persona it shows on
+/// its own line (ADR 0024). A persona is player text, kept out of the
+/// engine's narrative; each transport escapes it for its medium.
+fn with_persona(narrative: &str, resolution: &serde_json::Value) -> String {
+    let persona = resolution["entity"]["untrusted_text"]
+        .as_str()
+        .or_else(|| resolution["persona"]["untrusted_text"].as_str());
+    match persona {
+        Some(p) if resolution.get("entity").is_some() => {
+            format!("{narrative}\nThey describe themselves: {p}")
+        }
+        Some(p) => format!("{narrative}\n  {p}"),
+        None => narrative.to_owned(),
+    }
+}
+
 /// Counts open connections per entity, so a second tab does not log a
 /// player out when the first one closes.
 ///
@@ -233,8 +249,8 @@ impl std::fmt::Debug for Change {
 pub const TOO_LONG: &str = "That line is too long; nothing was done.";
 
 /// The help line for the session words.
-pub const ACCOUNT_HELP: &str =
-    "Account: password (change it) · logout (forget this browser) · quit";
+pub const ACCOUNT_HELP: &str = "Account: password (change it) · logout (forget this browser) · quit\n\
+Out of character: ooc (help) · ooc recap · ooc memories <who> · ooc <question>";
 
 /// A logged-in player.
 #[derive(Debug)]
@@ -248,6 +264,7 @@ pub struct Session {
     entity: EntityId,
     pending: Option<Change>,
     wrong: u32,
+    ooc: Arc<crate::ooc::Ooc>,
 }
 
 impl Session {
@@ -279,9 +296,18 @@ impl Session {
                 entity,
                 pending: None,
                 wrong: 0,
+                ooc: Arc::new(crate::ooc::Ooc::offline()),
             },
             lines,
         ))
+    }
+
+    /// Answers `ooc` with `ooc` (ADR 0024): its narrator and the minds
+    /// whose memories it reads.
+    #[must_use]
+    pub fn with_ooc(mut self, ooc: Arc<crate::ooc::Ooc>) -> Self {
+        self.ooc = ooc;
+        self
     }
 
     /// The player's entity.
@@ -310,10 +336,10 @@ impl Session {
         } else {
             LineKind::Error
         };
-        let text = if r.ok && r.verb.as_deref() == Some("board_read") {
-            with_board_posts(&r.narrative, &r.resolution)
-        } else {
-            r.narrative
+        let text = match r.verb.as_deref() {
+            Some("board_read") if r.ok => with_board_posts(&r.narrative, &r.resolution),
+            Some("examine" | "persona") if r.ok => with_persona(&r.narrative, &r.resolution),
+            _ => r.narrative,
         };
         vec![Line::new(kind, text)]
     }
@@ -358,6 +384,10 @@ impl Session {
             }
             "quit" | "logout" => {
                 Output::one(LineKind::System, "Farewell.").closing(CloseKind::Normal)
+            }
+            "ooc" => {
+                let rest = text.trim_start().get(3..).unwrap_or("");
+                Output::lines(self.ooc.answer(&self.game, &self.entity, rest).await)
             }
             "help" => {
                 let mut lines = self.command(text);

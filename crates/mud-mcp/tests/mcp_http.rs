@@ -496,13 +496,33 @@ mod http {
             forwarded(&server, &ada_token, "crypt-marta").await.is_err(),
             "an entity's own token never names another agent"
         );
-        // Without the header, the upstream bearer is no entity's token.
+        // Without the header, the upstream bearer opens a session and
+        // lists the tools, as zerg's gateway does (Z15). It is no
+        // entity's token, so every tool call is refused.
         let config = StreamableHttpClientTransportConfig::with_uri(server.url.as_str())
             .auth_header("upstream-secret".to_owned());
+        let gateway = ().serve(StreamableHttpClientTransport::from_config(config)).await.unwrap();
+        let listed = gateway.list_all_tools().await.unwrap();
+        assert!(listed.iter().any(|t| t.name == "mud_look"), "{listed:?}");
+        let Value::Object(args) = json!({}) else {
+            unreachable!()
+        };
+        let refused = gateway
+            .call_tool(CallToolRequestParams::new("mud_look").with_arguments(args))
+            .await
+            .unwrap_err();
+        assert!(
+            refused.to_string().contains("not authenticated"),
+            "{refused}"
+        );
+        gateway.cancel().await.unwrap();
+        let config = StreamableHttpClientTransportConfig::with_uri(server.url.as_str())
+            .auth_header("wrong".to_owned());
         assert!(
             ().serve(StreamableHttpClientTransport::from_config(config))
                 .await
-                .is_err()
+                .is_err(),
+            "any other bearer still gets 401"
         );
     }
 

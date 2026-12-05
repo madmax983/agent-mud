@@ -420,6 +420,7 @@ impl World {
             last_attacked_by: None,
             haggle_with: None,
             came_from: None,
+            persona: None,
             marks: BTreeMap::new(),
             deaths: 0,
         };

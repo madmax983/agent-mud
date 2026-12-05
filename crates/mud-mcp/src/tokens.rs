@@ -143,6 +143,18 @@ impl TokenRegistry {
             .unwrap_or_else(PoisonError::into_inner) = Some(Forwarded { upstream, agents });
     }
 
+    /// Whether `bearer` is zerg's upstream bearer. With no agent header it
+    /// may open a session and list the tools, as zerg's gateway does
+    /// before any agent calls (Z15), but it acts as no entity.
+    #[must_use]
+    pub fn is_upstream(&self, bearer: &str) -> bool {
+        self.forwarded
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .as_ref()
+            .is_some_and(|f| same_secret(bearer, &f.upstream))
+    }
+
     /// The token and entity a forwarded call acts as: `bearer` must be the
     /// upstream bearer, and `agent` an agent zerg hosts for this MUD.
     #[must_use]

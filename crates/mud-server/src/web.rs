@@ -76,6 +76,8 @@ pub struct Mud {
     /// a session's last command and its logout reach the store before
     /// the store closes.
     pub sessions: tokio_util::task::TaskTracker,
+    /// The out-of-character channel of every session (ADR 0024).
+    pub ooc: Arc<crate::ooc::Ooc>,
 }
 
 impl Mud {
@@ -118,6 +120,7 @@ pub fn routes() -> Vec<autumn_web::Route> {
         observer_feed,
         observer_littleguy,
         observer_scripts,
+        observer_memories,
         scripts_reload,
         scripts_memory_reset,
         macro_tick,
@@ -244,7 +247,7 @@ fn page(title: &str, body: &Markup, script: &str) -> Markup {
                 style { (PreEscaped(STYLE)) }
                 script src=(HTMX_JS_PATH) {}
             }
-            body { main { (body) } script src=(script) {} }
+            body { main { (body) } @if !script.is_empty() { script src=(script) {} } }
         }
     }
 }
@@ -537,7 +540,7 @@ async fn connect(
         who,
         Transport::Web,
     ) {
-        Ok(s) => s,
+        Ok((s, greet)) => (s.with_ooc(Arc::clone(&app.ooc)), greet),
         Err(e) => {
             let _ = socket.send(error_msg(&format!("{e}. Farewell."))).await;
             close(socket, CloseKind::Policy).await;
@@ -682,6 +685,7 @@ async fn observer(State(state): State<AppState>, Query(q): Query<Admin>) -> Resp
             h1 { "Observer — private" }
             p.muted { "Agent goals, wake triggers, self-control rolls and token burn. Never show this to players." }
             div hx-get=(format!("/observer/entities?token={token}")) hx-trigger="load, every 2s" {}
+            p { a href=(format!("/observer/memories?token={token}")) { "Memories of players (read-only)" } }
             h1 { "Scripts" }
             div hx-get=(format!("/observer/scripts?token={token}")) hx-trigger="load, every 5s" {}
             h1 { "Live feed" }
@@ -913,6 +917,82 @@ async fn observer_littleguy(
             .into_response(),
         Err(e) => (StatusCode::SERVICE_UNAVAILABLE, e.to_string()).into_response(),
     }
+}
+
+/// A character a mind plays, and the players it met: ids and names.
+type MetBy = (EntityId, String, Vec<(EntityId, String)>);
+
+#[derive(Deserialize)]
+struct MemoriesQuery {
+    token: Option<String>,
+    mind: Option<String>,
+    of: Option<String>,
+}
+
+/// What each littleguy character remembers of each player it met, read
+/// from its own lg memory with no model call (ADR 0024). Read-only: the
+/// page sends no write and no wake. maud escapes every memory.
+#[get("/observer/memories")]
+async fn observer_memories(
+    State(state): State<AppState>,
+    Query(q): Query<MemoriesQuery>,
+) -> Response {
+    let Some(app) = mud(&state).filter(|m| m.admin(q.token.as_deref())) else {
+        return forbidden();
+    };
+    let token = url_escape(&app.admin_token);
+    let humans = app.game.human_ids();
+    let pairs: Vec<MetBy> = app.game.read(|w| {
+        app.ooc
+            .minds()
+            .into_iter()
+            .filter_map(|m| {
+                let name = w.entity(&m)?.name.clone();
+                let met = w
+                    .met_by(&m)
+                    .into_iter()
+                    .filter(|p| humans.contains(p))
+                    .filter_map(|p| w.entity(&p).map(|e| (p.clone(), e.name.clone())))
+                    .collect();
+                Some((m, name, met))
+            })
+            .collect()
+    });
+    let chosen = match (q.mind, q.of) {
+        (Some(m), Some(p)) => {
+            let (m, p) = (EntityId::new(m), EntityId::new(p));
+            Some(app.ooc.recollect(&app.game, &m, &p).await.lines())
+        }
+        _ => None,
+    };
+    page(
+        "Memories of players",
+        &html! {
+            h1 { "Memories of players — private" }
+            p.muted { "What each littleguy character remembers of a player it met. Read-only. A player sees the same with ooc memories <who>." }
+            @if let Some(lines) = &chosen {
+                pre #memories { @for l in lines { (l) "\n" } }
+            }
+            table {
+                tr { th { "character" } th { "players met" } }
+                @for (m, name, met) in &pairs {
+                    tr {
+                        td { strong { (name) } br; span.muted { (m.as_str()) } }
+                        td {
+                            @if met.is_empty() { span.muted { "nobody yet" } }
+                            @for (p, pname) in met {
+                                a href=(format!("/observer/memories?token={token}&mind={}&of={}", url_escape(m.as_str()), url_escape(p.as_str()))) { (pname) }
+                                " "
+                            }
+                        }
+                    }
+                }
+            }
+            @if pairs.is_empty() { p.muted { "No littleguy mind plays a character." } }
+        },
+        "",
+    )
+    .into_response()
 }
 
 /// The Scripts panel: the version, each hook's breaker, the mind scripts

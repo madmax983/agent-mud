@@ -144,7 +144,10 @@ mod hosted {
             .unwrap();
         assert_eq!(reply.text.as_deref(), Some("Torin nods."));
         // A destroy files a request in zerg and destroys nothing here.
-        assert_eq!(minds.zerg[0].request_destroy(&torin).await.unwrap(), "d-1");
+        assert_eq!(
+            minds.zerg[0].request_destroy(&torin).await.unwrap(),
+            Some("d-1".into())
+        );
         assert_eq!(
             *calls.lock().unwrap(),
             [

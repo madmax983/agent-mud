@@ -101,6 +101,18 @@ pub enum OwnerRequest {
     },
     /// The notes of the agent.
     Notes,
+    /// A search of the agent's memory by meaning, with no model call
+    /// (littleguy ADR 0061, ADR 0024 here).
+    Recall {
+        /// What to look for.
+        query: String,
+        /// The kind to search, or every kind.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        what: Option<String>,
+        /// The most hits.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        limit: Option<u64>,
+    },
     /// The overlay versions.
     Overlays,
     /// One overlay version.
@@ -161,6 +173,7 @@ impl OwnerRequest {
             Self::Plans => "plans",
             Self::Decide { .. } => "decide",
             Self::Notes => "notes",
+            Self::Recall { .. } => "recall",
             Self::Overlays => "overlays",
             Self::OverlayShow { .. } => "overlay_show",
             Self::RefinePropose => "refine_propose",
@@ -181,6 +194,22 @@ pub struct ApprovalEntry {
     pub tool: String,
     /// What the call does.
     pub text: String,
+}
+
+/// One hit of a `recall` (littleguy ADR 0061). The MUD reads the text,
+/// the kind and whether it is current.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct RecallHit {
+    /// `fact`, `episode`, `note` and the like.
+    pub kind: String,
+    /// What the memory holds. It can hold player text.
+    pub text: String,
+    /// Whether it is still current.
+    #[serde(default)]
+    pub current: bool,
+    /// When it was written, as RFC 3339.
+    #[serde(default)]
+    pub at: Option<String>,
 }
 
 /// One note of a goal or an idea.
@@ -285,6 +314,11 @@ pub enum OwnerResponse {
     Notes {
         /// Each note.
         notes: Vec<NoteEntry>,
+    },
+    /// What a `recall` found, best first.
+    Recalled {
+        /// Each hit.
+        hits: Vec<RecallHit>,
     },
     /// The overlay versions.
     Overlays {

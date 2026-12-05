@@ -15,6 +15,7 @@ async fn shared_with(timeouts: Timeouts) -> Shared {
         timeouts,
         sessions: tokio_util::task::TaskTracker::new(),
         shutdown: tokio_util::sync::CancellationToken::new(),
+        ooc: Arc::new(crate::ooc::Ooc::offline()),
     }
 }
 

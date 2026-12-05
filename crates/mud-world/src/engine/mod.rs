@@ -688,6 +688,43 @@ impl World {
         self.state.entities.get(id)
     }
 
+    /// The cast member that `word` names, such as `marta` or `Marta`,
+    /// wherever it is (ADR 0024). Players are never found by it.
+    #[must_use]
+    pub fn cast_named(&self, word: &str) -> Option<EntityId> {
+        let mut ids: Vec<&EntityId> = self.pack.cast.keys().collect();
+        ids.sort();
+        ids.into_iter()
+            .find(|id| {
+                self.state
+                    .entities
+                    .get(*id)
+                    .is_some_and(|e| e.matches(word))
+            })
+            .cloned()
+    }
+
+    /// Whether `a` and `b` ever met (ADR 0021).
+    #[must_use]
+    pub fn has_met(&self, a: &EntityId, b: &EntityId) -> bool {
+        self.state
+            .ties
+            .met
+            .get(a)
+            .is_some_and(|m| m.contains_key(b))
+    }
+
+    /// Everyone `a` met, in id order (ADR 0021).
+    #[must_use]
+    pub fn met_by(&self, a: &EntityId) -> Vec<EntityId> {
+        self.state
+            .ties
+            .met
+            .get(a)
+            .map(|m| m.keys().cloned().collect())
+            .unwrap_or_default()
+    }
+
     /// Takes the events emitted since the last call, for the store and
     /// the broadcast.
     pub fn drain_fresh(&mut self) -> Vec<Event> {
@@ -784,6 +821,21 @@ impl World {
             .filter(|e| e.seq > since && e.reaches(viewer))
             .take(limit)
             .collect()
+    }
+
+    /// The newest `limit` events that reached `viewer`, oldest first: an
+    /// out-of-character recap (ADR 0024). It reads the in-memory log only.
+    #[must_use]
+    pub fn recent_for(&self, viewer: &EntityId, limit: usize) -> Vec<&Event> {
+        let mut newest: Vec<&Event> = self
+            .log
+            .iter()
+            .rev()
+            .filter(|e| e.reaches(viewer))
+            .take(limit)
+            .collect();
+        newest.reverse();
+        newest
     }
 
     /// Every event of the in-memory log, oldest first: what a restart
@@ -947,6 +999,7 @@ impl World {
             Command::Forgive { who } => self.forgive(ctx, actor, who),
             Command::Swear { to, text } => self.swear(ctx, actor, to, text),
             Command::Release { who } => self.release(ctx, actor, who),
+            Command::Persona { text } => self.persona(actor, text.as_deref()),
             Command::Buy { item, from } => self.buy(ctx, actor, item, from.as_deref()),
             Command::Sell { item, to } => self.sell(ctx, actor, item, to.as_deref()),
             Command::List { keeper } => self.list(actor, keeper.as_deref()),
@@ -1571,6 +1624,9 @@ mod downed_tests;
 mod lore_tests;
 #[cfg(test)]
 mod ties_tests;
+
+#[cfg(test)]
+mod persona_tests;
 
 #[cfg(test)]
 mod script_tests;

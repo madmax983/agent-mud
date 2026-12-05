@@ -91,6 +91,14 @@ minds share one world. It needs zerg's app routes and `--forward-agent`
 (zerg milestone Z15). Still open: a toolset name per app, so one zerg
 serves two worlds, and the spend of a hosted heartbeat.
 
+## The player layer
+
+Built in [ADR 0024](adr/0024-the-player-layer.md). A player sets a
+`persona`, and `ooc` gives help, a recap, the narrator's answers and a
+mind's memories of the player, read with lg's `recall` (littleguy
+M5.16). The observer shows the same memories. Still open: a nickname
+list per player for the memory filter, and a recap across a restart.
+
 ## Upstream littleguy asks
 
 The autonomy work (ADR 0015, ADR 0016) asks littleguy for these, as
