@@ -407,7 +407,7 @@ running when you reset does not save its memory over the reset.
 
 ```sh
 cargo run -p mud-server --bin mud -- check worlds/crypt-v01
-# crypt-v01: 13 rooms, 27 items, 15 skills, 11 cast, 3 shops, 6 reward pools — ok
+# crypt-v01: 13 rooms, 27 items, 15 skills, 11 cast, 3 shops, 6 reward pools, 4 lore — ok
 # scripts rhai-… (11 files: 1 mind, 2 rooms, 2 items, 11 verbs) — ok
 ```
 

@@ -1,0 +1,32 @@
+# The lorebook of crypt-v01 (ADR 0020).
+#
+# Each entry is what a character knows about something. A wake carries an
+# entry only when the character knows it and the wake's events name one of
+# its keys (whole words, any case). A character learns an entry when it
+# hears someone who knows it say a key in its room. Set spreads = false for
+# a secret that speaking of it does not give away.
+#
+# Who knows it from the start: `known_by` (cast ids), `everyone = true`, or
+# `rooms` (anyone standing there, while there). Each entry has 1 to 8 keys
+# of at most 40 characters, and a text of at most 600 characters.
+
+[lore.dwarf_drift]
+keys = ["drift", "seam", "dwarf drift"]
+text = "An old dwarf drift runs under the ossuary. Rubble chokes its stair; a strong back can clear it while the warden is down. The seam still gives up about four chunks of iron ore a day to anyone with a pick."
+known_by = ["torin"]
+
+[lore.short_one_man]
+keys = ["vault", "last party"]
+text = "The last party that went past the vault came back short one man, and would not say why. Marta still keeps the dead man's tab open."
+known_by = ["marta"]
+
+[lore.the_warden]
+keys = ["warden", "ossuary"]
+text = "Something the town calls the warden walks the ossuary under the town. A dagger will not do: it takes two or three fighters with real blades and leather."
+everyone = true
+
+[lore.vich_debts]
+keys = ["vich"]
+text = "Vich owes money to half the alley and pays none of it back. Never let him run a tab."
+known_by = ["marta"]
+spreads = false

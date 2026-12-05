@@ -691,6 +691,7 @@ mod tests {
             now_ms: 0,
             goals: Vec::new(),
             steward: Vec::new(),
+            lore: Vec::new(),
             booked: Vec::new(),
         }
     }

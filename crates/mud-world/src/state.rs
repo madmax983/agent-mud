@@ -280,6 +280,10 @@ pub struct WorldState {
     /// none; its cast gets the pieces it does not carry.
     #[serde(default)]
     pub cast_gear: BTreeMap<EntityId, Vec<ProtoId>>,
+    /// Who learned each lore entry in play (ADR 0020), beyond those the
+    /// pack names. It only grows. No view shows it.
+    #[serde(default)]
+    pub lore_learned: BTreeMap<crate::ids::LoreId, BTreeSet<EntityId>>,
 }
 
 mod pairs {
@@ -418,6 +422,7 @@ impl WorldState {
             minted: BTreeMap::new(),
             shop_fixtures: BTreeMap::new(),
             cast_gear: BTreeMap::new(),
+            lore_learned: BTreeMap::new(),
         };
         for (rid, def) in &pack.rooms {
             s.place_room_items(rid, def, pack);

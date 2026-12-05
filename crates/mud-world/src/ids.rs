@@ -63,6 +63,10 @@ string_id!(
     /// A reward pool of `economy.toml`.
     PoolId
 );
+string_id!(
+    /// An entry of a pack's lorebook, `lore.toml` (ADR 0020).
+    LoreId
+);
 
 /// One item instance in the world.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]

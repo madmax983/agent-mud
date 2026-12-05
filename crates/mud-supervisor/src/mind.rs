@@ -277,6 +277,9 @@ pub struct WakeContext {
     pub goals: Vec<crate::steward::GoalLine>,
     /// What the Steward did with its goals since its last wake.
     pub steward: Vec<crate::steward::StewardNote>,
+    /// The lore it knows that this wake's events name (ADR 0020): the
+    /// pack author's text, data only.
+    pub lore: Vec<mud_world::lore::LoreView>,
 }
 
 /// A mind.
@@ -989,8 +992,9 @@ pub fn wake_message(names: ToolNames, ctx: &WakeContext) -> String {
         )
     };
     let plans = steward_lines(ctx);
+    let lore = lore_line(ctx);
     let head = format!(
-        "[wake priority={:?}] {}{booked}{plans}\nyou: {you}\nroom: {look}\nevents: ",
+        "[wake priority={:?}] {}{booked}{plans}{lore}\nyou: {you}\nroom: {look}\nevents: ",
         ctx.priority,
         why_line(ctx)
     );
@@ -1035,6 +1039,23 @@ pub fn wake_message(names: ToolNames, ctx: &WakeContext) -> String {
 /// The Steward's lines of a wake message: what it did with the agent's
 /// goals, and the agent's own active goals. Every title is the agent's
 /// text, so it goes in only as `untrusted_text`, built by `serde_json`.
+/// The lore line of a wake (ADR 0020): what the entity knows of things
+/// its events name. The text is the pack author's, as the persona is.
+fn lore_line(ctx: &WakeContext) -> String {
+    if ctx.lore.is_empty() {
+        return String::new();
+    }
+    let lore: Vec<Value> = ctx
+        .lore
+        .iter()
+        .map(|l| json!({ "id": l.id, "text": l.text }))
+        .collect();
+    format!(
+        "\nlore (what you know of things named here; others may not know it): {}",
+        serde_json::to_string(&lore).unwrap_or_else(|_| "[]".into())
+    )
+}
+
 fn steward_lines(ctx: &WakeContext) -> String {
     let mut out = String::new();
     if !ctx.steward.is_empty() {
@@ -1218,6 +1239,7 @@ mod tests {
             now_ms: 0,
             goals: Vec::new(),
             steward: Vec::new(),
+            lore: Vec::new(),
             booked: vec![],
         };
         assert!(wake_message(lg, &ctx).contains("act with mud__mud_command"));
@@ -1290,6 +1312,7 @@ mod tests {
             now_ms: 0,
             goals: Vec::new(),
             steward: Vec::new(),
+            lore: Vec::new(),
             booked: vec![crate::wakes::Booking {
                 id: 1,
                 due_ms: 0,
@@ -1325,6 +1348,7 @@ mod tests {
             now_ms: 0,
             goals: Vec::new(),
             steward: Vec::new(),
+            lore: Vec::new(),
             booked: vec![crate::wakes::Booking {
                 id: 7,
                 due_ms: 0,
@@ -1375,6 +1399,7 @@ mod tests {
             now_ms: 0,
             goals: Vec::new(),
             steward: Vec::new(),
+            lore: Vec::new(),
             booked: vec![],
         }
     }

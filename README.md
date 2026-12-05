@@ -304,7 +304,8 @@ card (V1, V2 or V3, PNG or JSON), draft an entry and review it:
 mud card import brann.png --id brann   # prints a draft cast entry; writes nothing
 ```
 
-The draft lists what it left out, such as greetings and a lorebook. Add
+The draft lists what it left out, such as greetings; a card's lorebook
+comes out as `lore.toml` entries (see below). Add
 the room, kind, goal and mind, then paste it into the pack's `cast.toml`
 and run `mud check`.
 
@@ -316,6 +317,15 @@ goes into the mind's persona from its next message; the pack's
 `cast.toml` never changes. The observer lists each revision, and its
 "roll back card" button drops them all for good. Set
 `card_revisions = false` under `[littleguy.steward]` to turn it off.
+
+A pack may also ship a lorebook, `lore.toml` (ADR 0020). Each entry has
+keys, a text, and who knows it: `known_by` (cast ids), `everyone = true`,
+or `rooms` (anyone standing there). When a wake's events name a key, the
+character gets the entry, but only if it knows it. A character learns an
+entry by hearing someone who knows it `say` a key in its room, so a
+rumour travels as fast as someone walks it. Set `spreads = false` for a
+secret. `mud card import` drafts a card's lorebook as `lore.toml` entries.
+`worlds/crypt-v01/lore.toml` shows each kind.
 
 ## Real minds
 

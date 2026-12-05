@@ -8,6 +8,7 @@
 mod combat;
 mod items;
 mod look;
+mod lore;
 mod script;
 mod social;
 
@@ -1559,6 +1560,8 @@ mod tests;
 
 #[cfg(test)]
 mod downed_tests;
+#[cfg(test)]
+mod lore_tests;
 
 #[cfg(test)]
 mod script_tests;

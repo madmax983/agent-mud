@@ -23,6 +23,7 @@ impl World {
         .actor(actor, "say")
         .text(text);
         let seq = self.emit(ctx, spec);
+        self.spread_lore(actor, text);
         Ok((format!("You say, \"{text}\""), json!({ "seq": seq })))
     }
 

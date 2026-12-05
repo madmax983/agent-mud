@@ -47,6 +47,10 @@ pub struct CardDraft {
     pub persona: String,
     /// The card fields the file could fill.
     pub card: CardDef,
+    /// The entries of the card's lorebook (`character_book`) the draft
+    /// keeps (ADR 0020): plain keys and a text. Their `known_by` is filled
+    /// with the cast id when the draft is printed.
+    pub lore: Vec<crate::lore::LoreDef>,
     /// The fields of the file that the draft leaves out, by name.
     pub dropped: Vec<String>,
 }
@@ -196,20 +200,59 @@ pub fn from_json(v: &Value) -> Result<CardDraft, ImportError> {
             dropped.push(key.to_owned());
         }
     }
-    if let Some(n) = data
+    let entries = data
         .get("character_book")
         .and_then(|b| b.get("entries"))
         .and_then(Value::as_array)
-        .map(Vec::len)
-        .filter(|n| *n > 0)
-    {
-        dropped.push(format!("character_book ({n} entries)"));
+        .map(Vec::as_slice)
+        .unwrap_or_default();
+    let lore: Vec<_> = entries
+        .iter()
+        .filter_map(|e| lore_entry(e, &name))
+        .collect();
+    let skipped = entries.len() - lore.len();
+    if skipped > 0 {
+        dropped.push(format!(
+            "character_book ({skipped} of {} entries: disabled, regex keys or empty)",
+            entries.len()
+        ));
     }
     Ok(CardDraft {
         name,
         persona,
         card,
+        lore,
         dropped,
+    })
+}
+
+/// One `character_book` entry as a lore draft: an enabled entry with plain
+/// keys and a text. A regex key cannot be matched as a word, so an entry
+/// with `use_regex` is left out.
+fn lore_entry(e: &Value, name: &str) -> Option<crate::lore::LoreDef> {
+    let off = e.get("enabled").and_then(Value::as_bool) == Some(false);
+    let regex = e.get("use_regex").and_then(Value::as_bool) == Some(true);
+    let keys: Vec<String> = e
+        .get("keys")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .map(|k| k.trim().to_lowercase())
+        .filter(|k| k.chars().any(char::is_alphanumeric))
+        .take(crate::lore::MAX_KEYS)
+        .collect();
+    let text = macros(&text(e, "content"), name);
+    if off || regex || keys.is_empty() || text.is_empty() {
+        return None;
+    }
+    Some(crate::lore::LoreDef {
+        keys,
+        text,
+        known_by: Vec::new(),
+        everyone: false,
+        rooms: Vec::new(),
+        spreads: true,
     })
 }
 
@@ -252,6 +295,29 @@ impl CardDraft {
             out.push('\n');
         }
         out.push_str(&toml::to_string(&root)?);
+        if !self.lore.is_empty() {
+            let lore: toml::Table = self
+                .lore
+                .iter()
+                .enumerate()
+                .map(|(n, d)| {
+                    let d = crate::lore::LoreDef {
+                        known_by: vec![id.clone()],
+                        ..d.clone()
+                    };
+                    Ok((format!("{id}_{}", n + 1), toml::Value::try_from(&d)?))
+                })
+                .collect::<Result<_, toml::ser::Error>>()?;
+            let mut root = toml::Table::new();
+            root.insert("lore".into(), lore.into());
+            out.push_str(
+                "\n# lore.toml: the card's lorebook (ADR 0020), known only to this\n\
+                 # character. Put these entries in the pack's lore.toml. Set\n\
+                 # everyone = true for common knowledge, or spreads = false for a\n\
+                 # secret, and keep each text within 600 characters.\n",
+            );
+            out.push_str(&toml::to_string(&root)?);
+        }
         Ok(out)
     }
 }

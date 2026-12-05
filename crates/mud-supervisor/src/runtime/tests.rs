@@ -709,3 +709,69 @@ async fn a_minds_notice_reaches_the_observer_once() {
     assert_eq!(line["kind"], "mind_notice");
     assert_eq!(line["notice"]["entity"], "torin");
 }
+
+/// Keeps the lore and the message of each wake.
+#[derive(Debug, Default)]
+struct LoreSpy {
+    seen: std::sync::Mutex<Vec<(Vec<String>, String)>>,
+}
+
+impl Mind for LoreSpy {
+    fn kind(&self) -> &'static str {
+        "lore-spy"
+    }
+
+    fn wake(
+        &self,
+        ctx: WakeContext,
+        _: MudTools,
+    ) -> crate::mind::BoxFuture<'_, Result<MindReply, crate::mind::MindError>> {
+        let ids = ctx.lore.iter().map(|l| l.id.to_string()).collect();
+        let message = crate::mind::wake_message(crate::mind::ToolNames::BARE, &ctx);
+        self.seen.lock().unwrap().push((ids, message));
+        Box::pin(std::future::ready(Ok(MindReply::default())))
+    }
+}
+
+#[tokio::test]
+async fn a_wake_carries_the_lore_its_entity_knows_and_hears_named() {
+    let (torin, hale) = (Arc::new(LoreSpy::default()), Arc::new(LoreSpy::default()));
+    let r = rig_with(
+        quiet(),
+        HashMap::from([
+            (EntityId::from("torin"), Arc::clone(&torin) as Arc<dyn Mind>),
+            (
+                EntityId::from("guard_01"),
+                Arc::clone(&hale) as Arc<dyn Mind>,
+            ),
+        ]),
+    );
+    let mut rx = r.game.subscribe();
+    let ada = r.game.login("ada").unwrap();
+    // In the square: Hale hears the drift named, but does not know it.
+    assert!(
+        r.game
+            .execute(&ada, "say is the old drift worked out? and the warden?")
+            .ok
+    );
+    r.run_for(3_000, 250, &mut rx).await;
+    let hale_seen = hale.seen.lock().unwrap().clone();
+    assert!(
+        hale_seen.iter().any(|(ids, _)| ids == &["the_warden"]),
+        "common knowledge only: {hale_seen:?}"
+    );
+    // In the smithy: Torin knows the drift.
+    assert!(r.game.execute(&ada, "w").ok);
+    assert!(r.game.execute(&ada, "say is the old drift worked out?").ok);
+    r.run_for(3_000, 250, &mut rx).await;
+    let torin_seen = torin.seen.lock().unwrap().clone();
+    let (ids, message) = torin_seen
+        .iter()
+        .find(|(ids, _)| !ids.is_empty())
+        .expect("a wake with lore");
+    assert_eq!(ids, &["dwarf_drift"]);
+    assert!(
+        message.contains("\nlore (what you know of things named here; others may not know it): [{\"id\":\"dwarf_drift\",\"text\":\"An old dwarf drift"),
+        "{message}"
+    );
+}

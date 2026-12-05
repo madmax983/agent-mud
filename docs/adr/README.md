@@ -24,5 +24,6 @@ number, and the number is assigned when the ADR merges.
 | [0017](0017-using-an-item-in-a-fight-costs-a-turn.md) | Using an item in a fight costs a turn (`[combat] use_draws_strike`, `foe_memory_minutes`) |
 | [0018](0018-character-cards.md) | Character cards anchor a persistent mind: `[cast.<id>.card]`, private, one mind per world, and `mud card import` drafts |
 | [0019](0019-card-revisions-by-the-steward.md) | A mind revises its own card through the Steward: `mud_revise_card`, the goal kernel, a council, and the owner's roll back |
+| [0020](0020-a-lorebook-known-by-who-heard-it.md) | A lorebook known only by who heard it: `lore.toml`, `known_by`, a wake's `lore` line, and rumours that travel on foot |
 
 Planned work that these decisions shape is in [the roadmap](../roadmap.md).
