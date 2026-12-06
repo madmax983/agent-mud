@@ -321,6 +321,30 @@ to a `[models]` alias to let players ask the narrator; `max_per_day`
 bounds each player. The observer has the same view at
 `/observer/memories`.
 
+## Story arcs
+
+A pack may tell a story over days (ADR 0025). `arcs.toml` holds arcs:
+a hook that players see, a hidden plot, and beats that fire in order.
+Each beat waits for its time and for what players did: entered a room,
+slew a character, carry an item, met someone, or a world flag. The
+crypt pack ships "The restless warden", four beats over about two days.
+
+```toml
+[[arc.the_restless_warden.beats]]
+id = "past_the_vault"
+requires = [{ entered = "ossuary_crypt" }]
+public = "Word goes round the Flagon: someone went past the vault."
+cast.marta = "Someone has been into the ossuary. Find out who."
+```
+
+The server checks every beat. When one fires, each character it cues
+finds the cue on its own sheet and wakes to act on it. Set `[story]
+dm_model` to a `[models]` alias to add a DM: it reads the plot and what
+players did, says when a due beat lands, and adds a short note to each
+cued character, such as who it was. Without a DM, a beat fires as soon
+as it is due. Players read the hook and what happened so far with
+`ooc story`.
+
 ## Character cards
 
 A persistent mind gets a card beside its persona (ADR 0018):

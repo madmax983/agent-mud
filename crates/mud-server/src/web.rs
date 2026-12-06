@@ -205,12 +205,13 @@ function fmt(k,m){
   if(k==='script')return `script  ${m.text}`;
   if(k==='booking')return `booking ${m.entity}  #${m.id} ${m.action} · due ${new Date(m.due_ms).toLocaleString()}`;
   if(k==='steward'){const v=m.votes?` · votes ${m.votes[0]} yes, ${m.votes[1]} no`:'';const r=(m.reasons||[]).length?` · ${m.reasons.join(' | ')}`:'';return `steward ${m.entity}  ${m.item}${m.id!=null?' #'+m.id:''} ${m.action} (${m.code})${v}${m.text?' · '+m.text:''}${r}`;}
+  if(k==='story')return `story   ${m.arc}  ${m.beat} ${m.action}${(m.cued||[]).length?' · cues '+m.cued.join(', '):''}${m.notes?' · '+m.notes+' DM notes':''}${m.why?' · '+m.why:''}`;
   if(k==='notice'){const n=m.notice||{};return `NOTICE  ${n.entity}  ${m.mind} ${n.code} · ${n.text}`;}
   if(k==='session')return m.kind==='afk'?`afk     ${m.entity}  until ${new Date(m.until_ms).toLocaleTimeString()}`:`session ${m.entity}  ${m.online?'logged in':'logged out'}`;
   return `world   [${m.room||'-'}] ${m.who}${m.human?' (human)':''}: ${m.text}`;
 }
 function cls(k,m){if(k==='roll')return 'soft';if(k==='notice')return 'error';if(k==='world')return m.kind==='tell'?'tell':'muted';return '';}
-['route','wake','roll','world','session','script','notice','booking','steward'].forEach(k=>es.addEventListener(k,e=>{const m=JSON.parse(e.data);row(cls(k,m),fmt(k,m));}));
+['route','wake','roll','world','session','script','notice','booking','steward','story'].forEach(k=>es.addEventListener(k,e=>{const m=JSON.parse(e.data);row(cls(k,m),fmt(k,m));}));
 ";
 
 /// The page scripts are files, not inline: the app's CSP allows
@@ -716,7 +717,14 @@ async fn observer_entities(State(state): State<AppState>, Query(q): Query<Admin>
     #[expect(clippy::cast_precision_loss, reason = "display only")]
     let dollars = cost as f64 / 1_000_000.0;
     let logins = app.accounts.stats();
+    let story = app.game.read(mud_world::World::story_status);
     html! {
+        @for a in &story {
+            p { "Story: " strong { (a["title"].as_str().unwrap_or("")) } " · "
+                (a["fired"]) " of " (a["beats"]) " beats"
+                @if let Some(next) = a["next"].as_str() { " · next: " (next) }
+            }
+        }
         p { "Logins: " (logins.ok) " ok · " (logins.failed) " failed · " (logins.held) " held · " (logins.created) " new · " (logins.resumed) " resumed" }
         p { "Tokens today: " strong { (tokens) } " · cost: $" (format!("{dollars:.4}")) }
         table {
@@ -1196,6 +1204,7 @@ fn feed(app: &Mud) -> impl Stream<Item = Result<SseEvent, Infallible>> + Send + 
                 ObserverEvent::Session { .. } | ObserverEvent::Afk { .. } => "session",
                 ObserverEvent::Booking { .. } => "booking",
                 ObserverEvent::Steward(_) => "steward",
+                ObserverEvent::Story { .. } => "story",
                 ObserverEvent::MindNotice { .. } => "notice",
             };
             Some(sse(name, &serde_json::to_value(&*e).ok()?))

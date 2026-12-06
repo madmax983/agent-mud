@@ -1,0 +1,47 @@
+# Story arcs (ADR 0025). An arc has a hook that players see, a hidden plot
+# that only the DM reads, and beats that fire in order. A beat waits
+# `after_minutes` after the arc started or the beat before it, and until
+# every condition in `requires` holds. Code checks each condition against
+# the world; the DM only says when a due beat fires, and adds a short note
+# to each cast member the beat cues. A cue sits on that member's sheet
+# until the arc's next beat. `public` is what players hear of it.
+#
+# Conditions: { entered = "<room>" }, { slain = "<cast>" },
+# { holds = "<item>" }, { met = "<cast>" }, { flag = "<world flag>" }.
+# Each names something a player did.
+
+[arc.the_restless_warden]
+title = "The restless warden"
+hook = "Folk at the Flagon say the dead under the vault do not stay down, and Hale of the watch pays for proof that one fell."
+plot = "The skeletal warden in the ossuary was a dwarf foreman, bound to his post by the bone charm that lies among the skulls. While the charm is whole he walks again after each fall, wherever it is carried. Marta's mother sold the charm's twin to Vich's predecessor, and Marta knows it. Vich wants the charm, because a buyer upriver pays for bound bones. Torin wants the ore past the warden. Hale wants the dead to stay dead. Let the town learn this a piece at a time, through what players do: never tell it outright, and let each character want something different from the players who went below."
+
+[[arc.the_restless_warden.beats]]
+id = "past_the_vault"
+requires = [{ entered = "ossuary_crypt" }]
+public = "Word goes round the Flagon: someone went past the vault and into the ossuary."
+cast.marta = "Someone has been into the ossuary and come back. Find out who, and what they saw down there, and remember it. Sell nothing you did not hear."
+cast.guard_01 = "Word is someone reached the ossuary. If you meet them, remind them that the watch pays for the warden's blade."
+
+[[arc.the_restless_warden.beats]]
+id = "the_charm_comes_up"
+after_minutes = 360
+requires = [{ holds = "bone_charm" }]
+public = "A bone charm has come up out of the crypt, and Vich the fence has heard of it."
+cast.vich = "A player carries a bone charm out of the ossuary. You want it, and you know a buyer upriver. Offer a price, never a fight, and do not say why you want it."
+cast.marta = "Someone carries the bone charm up from the ossuary. Your mother sold its twin long ago. Say nothing of that unless they pay for news."
+
+[[arc.the_restless_warden.beats]]
+id = "the_warden_falls"
+after_minutes = 720
+requires = [{ slain = "skeletal_warden" }]
+public = "The warden under the vault fell to someone's blade. The watch has been asking who."
+cast.guard_01 = "The warden fell to a player. Pay the bounty for its blade when it is brought to you, and ask who was there."
+cast.torin = "The warden is down for now. The drift's seam is open to anyone with a pick. Tell those who come in, and sell them a pick."
+
+[[arc.the_restless_warden.beats]]
+id = "it_walks_again"
+after_minutes = 1440
+public = "The warden walks again. Whatever holds it below is not finished."
+cast.marta = "The warden walks again, a day after it fell. Warn newcomers, and listen for anyone who knows why."
+cast.guard_01 = "The warden walks again. The bounty still stands. Tell those who would go below to go in threes."
+cast.vich = "The warden walks again, though the charm is above ground. Your buyer was right: the charm binds it wherever it goes. Keep that to yourself, and still try to buy it."

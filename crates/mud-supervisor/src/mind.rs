@@ -930,6 +930,11 @@ pub fn you_view(sheet: &Value) -> Value {
     if let (Some(ties), Some(obj)) = (sheet.get("ties"), v.as_object_mut()) {
         obj.insert("ties".into(), ties.clone());
     }
+    // What the story asks of it now (ADR 0025): the pack's cue, and the
+    // DM's note in `untrusted_text`.
+    if let (Some(story), Some(obj)) = (sheet.get("story"), v.as_object_mut()) {
+        obj.insert("story".into(), story.clone());
+    }
     v
 }
 
@@ -937,6 +942,16 @@ pub fn you_view(sheet: &Value) -> Value {
 /// post (`you.post`), go back to it. The room title and the way are pack
 /// data, never player text.
 fn goals_cue(you: &Value) -> String {
+    let story = if you["story"].as_array().is_some_and(|a| !a.is_empty()) {
+        " The story asks something of you (you.story): act on it in your own way, as yourself."
+    } else {
+        ""
+    };
+    format!("{}{story}", post_cue(you))
+}
+
+/// The post part of [`goals_cue`].
+fn post_cue(you: &Value) -> String {
     let post = &you["post"];
     if post["at_post"] != Value::Bool(false) {
         return "Advance your goals.".to_owned();
@@ -1137,6 +1152,21 @@ fn why_line(ctx: &WakeContext) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_story_cue_reaches_you_and_the_macro_tick_names_it() {
+        let sheet = json!({
+            "pools": {},
+            "story": [{ "arc": "A", "cue": "Ask who went below.", "dm_note": { "untrusted_text": "Ada did." } }],
+        });
+        let you = you_view(&sheet);
+        assert_eq!(you["story"][0]["dm_note"]["untrusted_text"], "Ada did.");
+        assert!(goals_cue(&you).contains("you.story"));
+        assert_eq!(
+            goals_cue(&you_view(&json!({ "pools": {} }))),
+            "Advance your goals."
+        );
+    }
 
     #[test]
     fn four_ambient_tools_six_persistent_tools() {

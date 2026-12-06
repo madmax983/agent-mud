@@ -1147,7 +1147,7 @@ async fn booking_events_are_escaped() {
         .await
         .unwrap();
     assert!(
-        js.contains("k==='booking'") && js.contains("'booking','steward'].forEach"),
+        js.contains("k==='booking'") && js.contains("'booking','steward','story'].forEach"),
         "the page listens for booking lines"
     );
     assert!(
@@ -1204,7 +1204,9 @@ async fn steward_events_are_escaped() {
         .await
         .unwrap();
     assert!(
-        js.contains("k==='steward'") && js.contains("'steward'].forEach"),
+        js.contains("k==='steward'")
+            && js.contains("'steward','story'].forEach")
+            && js.contains("k==='story'"),
         "the page listens for steward lines"
     );
     assert!(js.contains("d.textContent=") && !js.contains("innerHTML"));

@@ -159,7 +159,7 @@ pub fn mirrors(source: &str, proof: &str) -> TestResult {
 }
 
 /// Each Verus module and the Rust file it mirrors.
-pub const PAIRS: [(&str, &str); 24] = [
+pub const PAIRS: [(&str, &str); 25] = [
     ("classify", "crates/mud-rules/src/roll.rs"),
     ("injury", "crates/mud-rules/src/damage.rs"),
     ("wounds", "crates/mud-rules/src/stats.rs"),
@@ -184,6 +184,7 @@ pub const PAIRS: [(&str, &str); 24] = [
     ("lore", "crates/mud-world/src/lore.rs"),
     ("ties", "crates/mud-world/src/ties.rs"),
     ("scene", "crates/mud-supervisor/src/scene.rs"),
+    ("story", "crates/mud-world/src/story.rs"),
 ];
 
 /// The Verus file of a module named in [`PAIRS`].

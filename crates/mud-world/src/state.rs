@@ -293,6 +293,10 @@ pub struct WorldState {
     /// entity's ties.
     #[serde(default)]
     pub ties: crate::ties::Ties,
+    /// How far each story arc has come (ADR 0025). Only the server's own
+    /// story step and its event hook change it. No view shows it whole.
+    #[serde(default)]
+    pub story: BTreeMap<crate::ids::ArcId, crate::story::ArcProgress>,
 }
 
 mod pairs {
@@ -433,6 +437,7 @@ impl WorldState {
             cast_gear: BTreeMap::new(),
             lore_learned: BTreeMap::new(),
             ties: crate::ties::Ties::default(),
+            story: BTreeMap::new(),
         };
         for (rid, def) in &pack.rooms {
             s.place_room_items(rid, def, pack);

@@ -11,6 +11,7 @@ mod look;
 mod lore;
 mod script;
 mod social;
+mod story;
 mod ties;
 
 pub use script::{DECLINED, HookStatus, Inadmissible};
@@ -1218,6 +1219,7 @@ impl World {
             party_rooms,
         };
         self.meet_by(&event);
+        self.story_witness(&event);
         note_player_act(&mut self.player_acts, &event);
         self.log.push_back(event.clone());
         while self.log.len() > EVENT_LOG_CAP {
@@ -1622,6 +1624,8 @@ mod tests;
 mod downed_tests;
 #[cfg(test)]
 mod lore_tests;
+#[cfg(test)]
+mod story_tests;
 #[cfg(test)]
 mod ties_tests;
 

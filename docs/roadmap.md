@@ -99,6 +99,15 @@ mind's memories of the player, read with lg's `recall` (littleguy
 M5.16). The observer shows the same memories. Still open: a nickname
 list per player for the memory filter, and a recap across a restart.
 
+## Story arcs with a DM
+
+Built in [ADR 0025](adr/0025-story-arcs-with-a-dm.md). A pack's
+`arcs.toml` holds arcs whose beats fire in order once players have done
+what each waits for. The world checks every beat. A DM model only says
+when a due beat lands and adds a note to each cued character. The crypt
+pack's arc runs over two days. Still open: branching beats, and a DM
+that runs on littleguy with its own memory.
+
 ## Upstream littleguy asks
 
 The autonomy work (ADR 0015, ADR 0016) asks littleguy for these, as

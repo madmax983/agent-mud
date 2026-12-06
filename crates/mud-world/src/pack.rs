@@ -1152,6 +1152,8 @@ pub struct WorldPack {
     pub cast: BTreeMap<EntityId, CastDef>,
     /// The lorebook (`lore.toml`, ADR 0020); empty when the pack has none.
     pub lore: BTreeMap<crate::ids::LoreId, crate::lore::LoreDef>,
+    /// The story arcs (`arcs.toml`, ADR 0025); empty when the pack has none.
+    pub arcs: BTreeMap<crate::ids::ArcId, crate::story::ArcDef>,
 }
 
 /// The raw text of the five pack files.
@@ -1241,10 +1243,14 @@ impl WorldPack {
             economy: &economy,
             cast: &cast,
         })?;
-        // The lorebook is optional.
-        let lore = dir.join("lore.toml");
-        if lore.exists() {
-            pack.with_lore(&read("lore.toml")?)
+        // The lorebook and the arcs are optional.
+        let pack = if dir.join("lore.toml").exists() {
+            pack.with_lore(&read("lore.toml")?)?
+        } else {
+            pack
+        };
+        if dir.join("arcs.toml").exists() {
+            pack.with_arcs(&read("arcs.toml")?)
         } else {
             Ok(pack)
         }
@@ -1275,6 +1281,7 @@ impl WorldPack {
             player_template: cast.player_template,
             cast: cast.cast,
             lore: BTreeMap::new(),
+            arcs: BTreeMap::new(),
         };
         pack.validate()?;
         Ok(pack)
@@ -1310,6 +1317,37 @@ impl WorldPack {
         Ok(self)
     }
 
+    /// The pack with the story arcs `text` (`arcs.toml`, ADR 0025), each
+    /// checked against the pack.
+    ///
+    /// # Errors
+    /// The file does not parse, or an arc is out of bounds or names an
+    /// unknown room, cast member or item, or cues a cast member that no
+    /// mind plays.
+    pub fn with_arcs(mut self, text: &str) -> Result<Self, PackError> {
+        let file: crate::story::ArcsFile = parse("arcs.toml", text)?;
+        let refs = crate::story::PackRefs {
+            room: &|r| self.rooms.contains_key(r),
+            cast: &|e| self.cast.contains_key(e),
+            cueable: &|e| {
+                self.cast
+                    .get(e)
+                    .is_some_and(|c| matches!(c.mind.tier, Tier::Ambient | Tier::Persistent))
+            },
+            proto: &|p| self.items.contains_key(p),
+        };
+        let problems: Vec<String> = file
+            .arc
+            .iter()
+            .flat_map(|(id, a)| a.problems(id, &refs))
+            .collect();
+        if !problems.is_empty() {
+            return Err(PackError::Invalid(problems));
+        }
+        self.arcs = file.arc;
+        Ok(self)
+    }
+
     /// The pack shipped in this repository, compiled in.
     ///
     /// # Errors
@@ -1322,7 +1360,8 @@ impl WorldPack {
             economy: include_str!("../../../worlds/crypt-v01/economy.toml"),
             cast: include_str!("../../../worlds/crypt-v01/cast.toml"),
         })?
-        .with_lore(include_str!("../../../worlds/crypt-v01/lore.toml"))
+        .with_lore(include_str!("../../../worlds/crypt-v01/lore.toml"))?
+        .with_arcs(include_str!("../../../worlds/crypt-v01/arcs.toml"))
     }
 
     #[expect(clippy::too_many_lines, reason = "one flat list of checks reads best")]

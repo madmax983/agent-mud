@@ -25,6 +25,7 @@ pub mod scene;
 pub mod schedule;
 pub mod side;
 pub mod steward;
+pub mod story;
 pub mod throttle;
 pub mod ties;
 pub mod ticks;
